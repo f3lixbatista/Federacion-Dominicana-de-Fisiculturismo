@@ -411,16 +411,32 @@ async function rechazarPagoInsc(competidorId) {
 
 async function abrirModalInscripcion(id, nombre, sexo, fechaNac, estatura, peso, cedula) {
         if (!nombre) return alert("Falta Nombre");
-        if (!sexo) return alert("Falta Sexo");
-        if (!fechaNac) return alert("Falta Fecha Nacimiento");
+
+        let ficha = null;
+        try {
+            const resp = await fetch(`/inscripcion/ficha-atleta?atletaId=${id}&eventoId=${configEl.id}`);
+            if (resp.redirected) { window.location.href = '/login'; return; }
+            if (resp.ok) ficha = await resp.json();
+        } catch (e) {
+            console.error('Error cargando ficha atleta:', e);
+        }
+        if (!ficha) return alert("No se pudo cargar la ficha del atleta. Recarga la página e inténtalo de nuevo.");
+
+        sexo = ficha.sexo;
+        fechaNac = ficha.fecha_nacimiento;
+        estatura = ficha.estatura;
+        peso = ficha.peso;
+
+        if (!sexo) return alert("Falta Sexo. Pásalo primero por la estación de pesaje.");
+        if (!fechaNac) return alert("Falta Fecha de Nacimiento. Pásalo primero por la estación de pesaje.");
 
         const sexoNormalizado = sexo.toLowerCase();
         if (sexoNormalizado !== 'm' && sexoNormalizado !== 'f') {
             return alert("Sexo Incorrecto");
         }
 
-        if (!estatura || estatura <= 0) return alert("Falta estatura");
-        if (sexoNormalizado === 'm' && (!peso || peso <= 0)) return alert("Falta Peso");
+        if (!estatura || estatura <= 0) return alert("Falta estatura. Pásalo primero por la estación de pesaje.");
+        if (sexoNormalizado === 'm' && (!peso || peso <= 0)) return alert("Falta peso. Pásalo primero por la estación de pesaje.");
 
         document.getElementById('atletaIdIns').value = id;
         document.getElementById('spanNombreAtleta').innerText = nombre;
@@ -446,25 +462,14 @@ async function abrirModalInscripcion(id, nombre, sexo, fechaNac, estatura, peso,
         document.getElementById('detallePrecios').innerText =
             `${esOferta ? '🏷️ PRECIO OFERTA — ' : ''}1ra Cat: RD$ ${costos.primera.toLocaleString()} | Adic: RD$ ${costos.adicional.toLocaleString()}`;
 
-        // Cargamos datos del atleta desde el servidor (evita bloqueo RLS del cliente anónimo)
-        let yaInscritosIds = [];
-        try {
-            const resp = await fetch(`/inscripcion/ficha-atleta?atletaId=${id}&eventoId=${configEl.id}`);
-            if (resp.ok) {
-                const ficha = await resp.json();
-                yaInscritosIds = ficha.categoriasInscritas || [];
-
-                if (ficha.preparador_id && selectPrep) {
-                    selectPrep.value = ficha.preparador_id;
-                }
-                if (ficha.musicaUrl && player && audio) {
-                    audio.src = ficha.musicaUrl;
-                    player.style.display = 'block';
-                    if (sinMusica) sinMusica.style.display = 'none';
-                }
-            }
-        } catch (e) {
-            console.error('Error cargando ficha atleta:', e);
+        const yaInscritosIds = ficha.categoriasInscritas || [];
+        if (ficha.preparador_id && selectPrep) {
+            selectPrep.value = ficha.preparador_id;
+        }
+        if (ficha.musicaUrl && player && audio) {
+            audio.src = ficha.musicaUrl;
+            player.style.display = 'block';
+            if (sinMusica) sinMusica.style.display = 'none';
         }
 
         // Calcular edad precisa del atleta
@@ -573,7 +578,7 @@ async function abrirModalInscripcion(id, nombre, sexo, fechaNac, estatura, peso,
             contenedor.insertAdjacentHTML('beforeend', `
                 <div class="alert alert-info py-2 small mb-2 d-flex align-items-center gap-2">
                     <i class="fas fa-globe fa-lg"></i>
-                    <span>Pre-seleccionó <strong>${yaInscritosIds.length}</strong> categoría(s) vía web. Puedes añadir o quitar.</span>
+                    <span>Ya tiene <strong>${yaInscritosIds.length}</strong> categoría(s). Puedes añadir o quitar: al guardar queda exactamente lo marcado.</span>
                 </div>`);
         }
 
@@ -640,7 +645,7 @@ async function abrirModalInscripcion(id, nombre, sexo, fechaNac, estatura, peso,
                         <label class="form-check-label w-100" for="check-${rel.id}">
                             <span class="fw-bold d-block">
                                 ${cat.nombre || 'S/N'}
-                                ${yaInscrito ? '<span class="badge bg-primary ms-2 fw-normal" style="font-size:0.65rem;">WEB</span>' : ''}
+                                ${yaInscrito ? '<span class="badge bg-primary ms-2 fw-normal" style="font-size:0.65rem;">ELEGIDA</span>' : ''}
                             </span>
                             <span class="small text-muted">${cat.disciplina || ''} | ${cat.modalidad || ''} | ${cat.division || ''}</span>
                             ${bloqueado ? '<span class="small text-danger d-block fw-bold"><i class="fas fa-ban me-1"></i>No cumple el peso/estatura de esta categoría</span>' : ''}

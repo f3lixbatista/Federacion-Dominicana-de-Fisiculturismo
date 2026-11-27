@@ -1,4 +1,5 @@
 const { supabase, supabaseAdmin } = require('../config/supabase');
+const { tienePermiso } = require('../services/permisosService');
 
 const inscripcionPage = async (req, res) => {
     try {
@@ -252,12 +253,25 @@ const crearCompetidor = async (req, res) => {
 
 const pesajePage = async (req, res) => {
     const eventoId = req.query.evento || null;
+    const user = res.locals.user;
+    const puedeGuardar = user.funciones?.includes('pesaje') || tienePermiso(user.role, 'pesaje', 'editar');
     try {
         let eventoActual = null;
+        let eventosAbiertos = [];
         if (eventoId) {
             const { data } = await supabaseAdmin
                 .from('eventos').select('id, nombre, estado').eq('id', eventoId).single();
             eventoActual = data || null;
+        } else {
+            const { data, error } = await supabaseAdmin
+                .from('eventos').select('id, nombre, fecha_inicio')
+                .in('estado', ['inscripcion', 'pesaje'])
+                .order('created_at', { ascending: false });
+            if (error) throw error;
+            eventosAbiertos = data || [];
+            if (eventosAbiertos.length === 1) {
+                return res.redirect(`/inscripcion/pesaje?evento=${eventosAbiertos[0].id}`);
+            }
         }
 
         // Paginado via .range() — PostgREST limita cada respuesta a un maximo de
@@ -266,10 +280,10 @@ const pesajePage = async (req, res) => {
         const PAGE_SIZE = 1000;
         let atletas = [];
         let desde = 0;
-        while (true) {
+        while (eventoActual) {
             const { data, error } = await supabaseAdmin
                 .from('atletas')
-                .select('id, nombre, cedula, idfdff, estatus_afiliacion, peso, estatura, pesaje_evento_id, pesaje_fecha')
+                .select('id, nombre, cedula, idfdff, estatus_afiliacion, sexo, fecha_nacimiento, peso, estatura, pesaje_evento_id, pesaje_fecha')
                 .order('nombre', { ascending: true })
                 .range(desde, desde + PAGE_SIZE - 1);
             if (error) throw error;
@@ -279,44 +293,64 @@ const pesajePage = async (req, res) => {
         }
 
         res.render('eventos/pesaje', {
-            atletas: atletas || [],
+            atletas,
             eventoActual,
-            juezLogueado: res.locals.user
+            eventosAbiertos,
+            puedeGuardar,
+            juezLogueado: user
         });
     } catch (error) {
         console.error('Error en pesaje:', error.message);
         res.render('eventos/pesaje', {
             atletas: [],
             eventoActual: null,
+            eventosAbiertos: [],
+            puedeGuardar,
             error: error.message,
-            juezLogueado: res.locals.user
+            juezLogueado: user
         });
     }
 };
 
-// Guarda/corrige el peso y estatura confirmados del atleta para un evento
+// Guarda/corrige los datos confirmados del atleta para un evento
 // especifico (Estacion de Pesaje y Medicion). Se persiste en atletas.peso/
 // estatura (el valor vigente, el mismo que usa inscripcion.ejs) y se marca
 // pesaje_evento_id/pesaje_fecha para saber que este atleta YA fue pesado
 // para ESTE evento — asi el boton "PESAR" se puede bloquear (solo queda
 // habilitado "EDITAR") y no se pueden crear pesajes duplicados por error.
+// Sexo y fecha de nacimiento se piden aqui porque la mayoria de los atletas
+// importados no los tiene y sin ellos no se puede inscribir.
 const guardarPesajeEstacion = async (req, res) => {
-    const { atletaId, eventoId, peso, estatura } = req.body;
-    if (!atletaId || !eventoId || !peso || !estatura) {
-        return res.status(400).json({ estado: false, mensaje: 'Datos incompletos (atleta, evento, peso y estatura son obligatorios).' });
+    const { atletaId, eventoId, peso, estatura, sexo, fecha_nacimiento } = req.body;
+    const kg = Number(peso);
+    const cm = Number(estatura);
+    const rechazar = (mensaje) => res.status(400).json({ estado: false, mensaje });
+
+    if (!atletaId || !eventoId) return rechazar('Falta el atleta o el evento.');
+    if (!(kg >= 15 && kg <= 250)) return rechazar('Revisa el peso: va en kilogramos (ej. 76.5).');
+    if (!(cm >= 90 && cm <= 250)) return rechazar('Revisa la estatura: va en centímetros (ej. 175).');
+    if (!['M', 'F'].includes(sexo)) return rechazar('Indica el sexo.');
+    const hoy = new Date().toISOString().slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha_nacimiento || '') || fecha_nacimiento >= hoy || fecha_nacimiento < '1920-01-01') {
+        return rechazar('Revisa la fecha de nacimiento.');
     }
+
     try {
-        const { error } = await supabaseAdmin
+        const { data, error } = await supabaseAdmin
             .from('atletas')
             .update({
-                peso: parseFloat(peso),
-                estatura: parseFloat(estatura),
+                peso: kg,
+                estatura: cm,
+                sexo,
+                fecha_nacimiento,
                 pesaje_evento_id: eventoId,
                 pesaje_fecha: new Date().toISOString()
             })
-            .eq('id', atletaId);
+            .eq('id', atletaId)
+            .select('id');
         if (error) throw error;
-        res.json({ estado: true, mensaje: 'Peso y estatura confirmados.' });
+        if (!data?.length) return rechazar('No se encontró el atleta.');
+        res.json({ estado: true, mensaje: 'Datos confirmados.' });
     } catch (error) {
         console.error('Error guardando pesaje:', error.message);
         res.status(500).json({ estado: false, mensaje: error.message });
@@ -485,11 +519,7 @@ const guardarInscripcionAsistida = async (req, res) => {
         const fechaLimite = evento.fecha_limite_oferta ? new Date(evento.fecha_limite_oferta) : null;
         const esPrecioOferta = fechaLimite && ahora <= fechaLimite;
 
-        // Determinamos los precios aplicables según la lógica de oferta (Early Bird)
-        const p1 = esPrecioOferta ? (evento.costo_oferta_primera || evento.costo_primera_cat) : (evento.costo_primera_cat || 0);
-        const pA = esPrecioOferta ? (evento.costo_oferta_adicional || evento.costo_adicional) : (evento.costo_adicional || 0);
-
-        const categoriasArray = Array.isArray(categoriasElegidas) ? categoriasElegidas : [categoriasElegidas];
+        const categoriasArray = [...new Set(Array.isArray(categoriasElegidas) ? categoriasElegidas : [categoriasElegidas])];
 
         // Bloqueo real: el peso/estatura del atleta debe caer dentro de lo que exige
         // cada categoria elegida (o cumplir la formula de relacion talla-peso). Si el
@@ -510,22 +540,66 @@ const guardarInscripcionAsistida = async (req, res) => {
             });
         }
 
-        const registrosCompetidores = categoriasArray.map((eventoCatId, index) => ({
-            atleta_id,
-            evento_cat_id: eventoCatId,
-            id_evento,
+        // La selección marcada REEMPLAZA a la anterior: insertar sin mirar lo que había
+        // duplicaba la inscripción en cada guardado.
+        const { data: previas, error: errPrev } = await supabaseAdmin
+            .from('competidores')
+            .select('id, evento_cat_id, uso_oferta, musica_url, foto_atletica_url, url_comprobante_pago, fecha_subida_pago, pago_validado')
+            .eq('atleta_id', atleta_id)
+            .eq('id_evento', id_evento);
+        if (errPrev) throw errPrev;
+
+        // Quien se preinscribió con precio de oferta lo conserva.
+        const conOferta = !!esPrecioOferta || previas.some(c => c.uso_oferta);
+        const p1 = conOferta ? (evento.costo_oferta_primera || evento.costo_primera_cat || 0) : (evento.costo_primera_cat || 0);
+        const pA = conOferta ? (evento.costo_oferta_adicional || evento.costo_adicional || 0) : (evento.costo_adicional || 0);
+
+        const conservadas = new Map();
+        for (const fila of [...previas].sort((a, b) => Number(b.pago_validado) - Number(a.pago_validado))) {
+            if (categoriasArray.includes(fila.evento_cat_id) && !conservadas.has(fila.evento_cat_id)) {
+                conservadas.set(fila.evento_cat_id, fila);
+            }
+        }
+        const idsConservados = new Set([...conservadas.values()].map(c => c.id));
+        const heredado = (campo) => previas.find(c => c[campo])?.[campo] || null;
+
+        const cobro = (index) => ({
             juez_id,
             estatus_pesaje: 'aprobado',
-            salida: 0,
-            monto_total: index === 0 ? p1 : pA, // Guardamos el costo individual aplicado a cada categoría
-            uso_oferta: esPrecioOferta
-        }));
+            monto_total: index === 0 ? p1 : pA,
+            uso_oferta: conOferta
+        });
 
-        const { error: errComp } = await supabaseAdmin
-            .from('competidores')
-            .insert(registrosCompetidores);
+        const nuevas = categoriasArray
+            .map((eventoCatId, index) => ({ eventoCatId, index }))
+            .filter(({ eventoCatId }) => !conservadas.has(eventoCatId))
+            .map(({ eventoCatId, index }) => ({
+                atleta_id,
+                evento_cat_id: eventoCatId,
+                id_evento,
+                salida: 0,
+                musica_url: heredado('musica_url'),
+                foto_atletica_url: heredado('foto_atletica_url'),
+                url_comprobante_pago: heredado('url_comprobante_pago'),
+                fecha_subida_pago: heredado('fecha_subida_pago'),
+                ...cobro(index)
+            }));
 
-        if (errComp) throw errComp;
+        if (nuevas.length) {
+            const { error } = await supabaseAdmin.from('competidores').insert(nuevas);
+            if (error) throw error;
+        }
+        for (const [index, eventoCatId] of categoriasArray.entries()) {
+            const fila = conservadas.get(eventoCatId);
+            if (!fila) continue;
+            const { error } = await supabaseAdmin.from('competidores').update(cobro(index)).eq('id', fila.id);
+            if (error) throw error;
+        }
+        const sobrantes = previas.filter(c => !idsConservados.has(c.id)).map(c => c.id);
+        if (sobrantes.length) {
+            const { error } = await supabaseAdmin.from('competidores').delete().in('id', sobrantes);
+            if (error) throw error;
+        }
 
         // juez_firma_id no es una columna real de `atletas` (no existe en el esquema y
         // ninguna vista/reporte la lee) — se quitó del update porque una columna
@@ -591,13 +665,17 @@ const fichaAtleta = async (req, res) => {
 
     try {
         const [{ data: atleta }, { data: competidores }] = await Promise.all([
-            supabaseAdmin.from('atletas').select('preparador_id').eq('id', atletaId).single(),
+            supabaseAdmin.from('atletas').select('preparador_id, sexo, fecha_nacimiento, estatura, peso').eq('id', atletaId).single(),
             supabaseAdmin.from('competidores').select('evento_cat_id, musica_url').eq('atleta_id', atletaId).eq('id_evento', eventoId)
         ]);
 
         res.json({
             preparador_id: atleta?.preparador_id || null,
-            categoriasInscritas: (competidores || []).map(c => c.evento_cat_id).filter(Boolean),
+            sexo: atleta?.sexo || null,
+            fecha_nacimiento: atleta?.fecha_nacimiento || null,
+            estatura: atleta?.estatura ?? null,
+            peso: atleta?.peso ?? null,
+            categoriasInscritas: [...new Set((competidores || []).map(c => c.evento_cat_id).filter(Boolean))],
             musicaUrl: (competidores || []).map(c => c.musica_url).find(Boolean) || null
         });
     } catch (error) {
@@ -638,6 +716,14 @@ const inscribirAtleta = async (req, res) => {
     const erroresFisicosWeb = await _validarElegibilidadFisica(atletaFisicoWeb || {}, catEventoIds);
     if (erroresFisicosWeb.length > 0) {
         return res.status(400).json({ error: 'No cumple los parámetros de: ' + erroresFisicosWeb.join(' | ') });
+    }
+
+    const { data: aprobadas, error: errAprobadas } = await supabaseAdmin
+        .from('competidores').select('id')
+        .eq('atleta_id', atletaId).eq('id_evento', eventoId).eq('estatus_pesaje', 'aprobado').limit(1);
+    if (errAprobadas) return res.status(500).json({ error: errAprobadas.message });
+    if (aprobadas.length) {
+        return res.status(403).json({ error: 'Ya te inscribieron en la mesa de pesaje: los cambios se hacen allí.' });
     }
 
     // Reemplazar inscripciones existentes con la nueva selección

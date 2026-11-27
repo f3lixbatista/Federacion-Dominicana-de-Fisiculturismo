@@ -7,6 +7,7 @@ const atletasController = require('../controllers/atletasController');
 const multer = require('multer');
 const upload = multer({ storage: multer.memoryStorage() });
 const { cacheMiddleware } = require('../services/cache');
+const { listarJuecesDePanel } = require('../services/funcionesService');
 
 // A. LISTADO GLOBAL — cache 60 seg (cambia al crear/actualizar eventos)
 routerEventos.get('/competencias', checkPermiso('eventos', 'ver'), cacheMiddleware(60), eventosController.listarEventos);
@@ -19,6 +20,15 @@ routerEventos.get('/', (req, res) => {
 routerEventos.get('/historico', cacheMiddleware(1800), eventosController.verHistorico);
 routerEventos.get('/:id/resultados-publicos', eventosController.verResultadosPublicos);
 routerEventos.get('/:id/resultados-publicos/exportar.xlsx', eventosController.exportarResultadosExcel);
+
+// Jueces marcados, para el modal de paneles (antes que '/:id')
+routerEventos.get('/jueces-disponibles', checkPermiso('panel_jueces', 'ver'), async (req, res) => {
+    try {
+        res.json({ ok: true, jueces: await listarJuecesDePanel() });
+    } catch (error) {
+        res.status(500).json({ ok: false, error: error.message });
+    }
+});
 
 // DASHBOARD DEL EVENTO
 routerEventos.get('/:id', checkPermiso('eventos', 'ver'), eventosController.verDashboardEvento);

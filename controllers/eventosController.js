@@ -4,6 +4,7 @@ const webpush = require('web-push'); // Import web-push
 const { z } = require('zod');
 const votingService = require('../services/votingService');
 const XLSX = require('xlsx');
+const { listarJuecesDePanel } = require('../services/funcionesService');
 
 // Esquema para validar la creación de un evento
 const nuevoEventoSchema = z.object({
@@ -96,9 +97,7 @@ const prepararEventoPage = async (req, res) => {
                 .eq('id', eventoId)
                 .single(),
 
-            supabaseAdmin.from('profiles')
-                .select('id, nombre')
-                .eq('role', 'juez'),
+            listarJuecesDePanel().then(data => ({ data })).catch(error => ({ error })),
 
             supabaseAdmin.from('eventos_categorias')
                 .select(`id, orden_secuencia_categoria, estatus_logistica,

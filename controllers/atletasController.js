@@ -1,19 +1,6 @@
 const { supabase, supabaseAdmin } = require('../config/supabase');
 const QRCode = require('qrcode');
-
-// Devuelve el siguiente IDFDFF disponible — la DB ordena y limita a 1 fila en vez de traer todos
-async function siguienteIdfdff() {
-    const { data } = await supabaseAdmin
-        .from('atletas')
-        .select('idfdff')
-        .like('idfdff', 'FDFF-%')
-        .order('idfdff', { ascending: false })
-        .limit(1)
-        .maybeSingle();
-
-    const n = parseInt((data?.idfdff || '').replace('FDFF-', '')) || 2104;
-    return `FDFF-${n + 1}`;
-}
+const { conSiguienteIdfdff, buscarAtletaPorDocumento } = require('../services/idfdffService');
 
 const listarAtletas = async (req, res) => {
     try {
@@ -82,8 +69,10 @@ const crearAtleta = async (req, res) => {
     try {
         console.log("📩 Intento de creación de atleta recibido para:", email);
 
-        // Asignar IDFDFF automático si no viene del formulario
-        const idfdffFinal = (idfdff && idfdff.trim()) ? idfdff.trim() : await siguienteIdfdff();
+        const repetido = await buscarAtletaPorDocumento({ cedula, pasaporte });
+        if (repetido) {
+            return res.status(409).json({ estado: false, mensaje: `Ya existe un atleta con ese documento: ${repetido.nombre} (${repetido.idfdff || 'sin ID'}).` });
+        }
 
         const { data: authData, error: authError } = await supabaseAdmin.auth.admin.createUser({
             email,
@@ -96,15 +85,15 @@ const crearAtleta = async (req, res) => {
         const newUserId = authData.user.id;
         console.log("✅ Usuario creado en Supabase Auth con ID:", newUserId);
 
-        // 2. Crear Perfil
+        // 2. Crear Perfil. profiles.id_fdff es una secuencia aparte y única: no se toca.
         const { error: errorProfile } = await supabaseAdmin
             .from('profiles')
-            .upsert({ id: newUserId, nombre, role: 'atleta', cedula, email, id_fdff: idfdffFinal }, { onConflict: 'id' });
+            .upsert({ id: newUserId, nombre, role: 'atleta', cedula, email }, { onConflict: 'id' });
 
         if (errorProfile) throw new Error('Error en Profile: ' + errorProfile.message);
 
         // 3. Crear registro en tabla Atletas
-        const { error: errorAtleta } = await supabaseAdmin
+        const guardar = (idfdffFinal) => supabaseAdmin
             .from('atletas')
             .insert([{
                 id: newUserId,
@@ -136,6 +125,11 @@ const crearAtleta = async (req, res) => {
                 estatura: (estatura && !isNaN(parseFloat(estatura))) ? parseFloat(estatura) : null,
                 peso: (peso && !isNaN(parseFloat(peso))) ? parseFloat(peso) : null
             }]);
+
+        // Se respeta el ID digitado; si no viene, se toma el siguiente de la secuencia.
+        const { error: errorAtleta } = (idfdff && idfdff.trim())
+            ? await guardar(idfdff.trim())
+            : await conSiguienteIdfdff(guardar);
 
         if (errorAtleta) throw new Error('Error en Atletas: ' + errorAtleta.message);
 
@@ -245,23 +239,34 @@ const solicitarAfiliacion = async (req, res) => {
         const { data: atletaExistente } = await supabaseAdmin
             .from('atletas').select('idfdff').eq('id', usuarioId).maybeSingle();
 
-        const idfdff = atletaExistente?.idfdff || await siguienteIdfdff();
+        const repetido = await buscarAtletaPorDocumento({ cedula: req.body.cedula, pasaporte: req.body.pasaporte, excluirId: usuarioId });
+        if (repetido) {
+            return res.status(409).json({ estado: false, mensaje: `Ese documento ya está afiliado (${repetido.idfdff || 'sin ID'}). No hace falta afiliarse otra vez: pasa a la mesa de inscripción.` });
+        }
 
-        const datosAfiliacion = { ...req.body, id: usuarioId, idfdff };
+        const datosAfiliacion = { ...req.body, id: usuarioId };
         for (const campo in datosAfiliacion) {
             if (datosAfiliacion[campo] === '') datosAfiliacion[campo] = null;
         }
+        // Campos que solo decide el personal: el formulario no puede habilitarse a sí mismo.
+        for (const campo of ['descargo_firmado', 'fecha_firma_descargo', 'pesaje_evento_id', 'pesaje_fecha', 'fecha_ultima_renovacion', 'created_at']) {
+            delete datosAfiliacion[campo];
+        }
+        datosAfiliacion.estatus_afiliacion = 'pendiente';
 
-        const { error } = await supabaseAdmin
-            .from('atletas')
-            .upsert(datosAfiliacion);
+        const guardar = (idfdff) => supabaseAdmin.from('atletas').upsert({ ...datosAfiliacion, idfdff });
+        const { error } = atletaExistente?.idfdff
+            ? await guardar(atletaExistente.idfdff)
+            : await conSiguienteIdfdff(guardar);
 
         if (error) throw error;
 
+        // Una cuenta de personal que llena el formulario conserva su rol.
+        const rolActual = res.locals.user.role;
         await supabaseAdmin.from('profiles').update({
             nombre: req.body.nombre,
             email: req.body.email,
-            role: 'atleta'
+            ...(rolActual === 'general' ? { role: 'atleta' } : {})
         }).eq('id', usuarioId);
 
         res.json({ estado: true, mensaje: "Solicitud enviada correctamente" });

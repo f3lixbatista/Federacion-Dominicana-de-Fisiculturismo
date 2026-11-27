@@ -250,6 +250,7 @@
         <% if (locals.user) {
             const _rol = locals.user.role || 'general';
             const _rolLabel = { admin:'Admin', ejecutivo:'Ejecutivo', juez:'Juez', estadistico:'Estadístico', atleta:'Atleta', preparador:'Coach', fotografo:'Fotógrafo', general:'General' }[_rol] || _rol;
+            const _soloPesaje = (locals.user.funciones || []).includes('pesaje') && ['general','atleta'].includes(_rol);
             const _rolColor = { admin:'danger', ejecutivo:'warning', juez:'info', estadistico:'primary', atleta:'success', preparador:'secondary', fotografo:'light', general:'secondary' }[_rol] || 'secondary';
             const _primerNombre = (locals.user.nombre || locals.user.email || '').split(' ')[0];
         %>
@@ -264,7 +265,7 @@
             <i class="fas fa-user-circle text-secondary d-none d-sm-inline"></i>
             <span class="user-name d-none d-sm-inline"><%= _primerNombre %></span>
             <span class="badge bg-<%= _rolColor %> user-badge text-<%= (_rolColor === 'warning' || _rolColor === 'light') ? 'dark' : 'white' %>">
-                <%= _rolLabel %>
+                <%= _soloPesaje ? 'Pesaje' : _rolLabel %>
             </span>
             <a href="/logout" class="logout d-none d-sm-flex align-items-center gap-1">
                 <i class="fas fa-sign-out-alt"></i> Salir

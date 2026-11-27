@@ -1,6 +1,7 @@
 const { supabase, supabaseAdmin } = require('../config/supabase');
 const { cargarPermisos, getRoles, getCache, AREAS } = require('../services/permisosService');
 const webpush = require('web-push');
+const { listarEquipo, guardarFunciones, quitarFunciones, crearCuentaEquipo, buscarCuentas } = require('../services/funcionesService');
 
 const testPush = async (req, res) => {
     const { mensaje } = req.body;
@@ -135,6 +136,7 @@ const guardarStaff = async (req, res) => {
 const eliminarStaff = async (req, res) => {
     const { id } = req.params;
     try {
+        await quitarFunciones(id);
         // Devolvemos el perfil a rol 'general' y quitamos de la lista de staff activo
         await supabaseAdmin.from('profiles').update({ role: 'general' }).eq('id', id);
         await supabaseAdmin.from('staff').delete().eq('id', id);
@@ -585,13 +587,64 @@ const cambiarRolUsuario = async (req, res) => {
             .eq('id', user_id);
 
         if (error) throw error;
+        // Un rol puesto a mano manda sobre las marcas anteriores del equipo.
+        await quitarFunciones(user_id);
         res.json({ ok: true });
     } catch (err) {
         res.status(500).json({ ok: false, error: err.message });
     }
 };
 
+const verEquipo = async (req, res) => {
+    try {
+        res.render('admin/equipo', { equipo: await listarEquipo() });
+    } catch (error) {
+        console.error('Error al cargar equipo:', error.message);
+        res.status(500).send('Error al cargar el equipo.');
+    }
+};
+
+const buscarCuentaEquipo = async (req, res) => {
+    try {
+        res.json({ ok: true, cuentas: await buscarCuentas(req.query.q) });
+    } catch (error) {
+        res.status(500).json({ ok: false, error: error.message });
+    }
+};
+
+const guardarFuncionesEquipo = async (req, res) => {
+    const { userId, funciones } = req.body;
+    if (!userId || !Array.isArray(funciones)) return res.status(400).json({ ok: false, error: 'Datos incompletos' });
+    try {
+        res.json({ ok: true, ...(await guardarFunciones(userId, funciones)) });
+    } catch (error) {
+        console.error('Error guardando funciones:', error.message);
+        res.status(500).json({ ok: false, error: error.message });
+    }
+};
+
+const crearCuentaParaEquipo = async (req, res) => {
+    const nombre = String(req.body.nombre || '').trim();
+    const email = String(req.body.email || '').trim().toLowerCase();
+    const password = String(req.body.password || '');
+    const { funciones } = req.body;
+    if (!nombre || !email.includes('@') || password.length < 8 || !Array.isArray(funciones) || !funciones.length) {
+        return res.status(400).json({ ok: false, error: 'Completa nombre, correo, contraseña (mínimo 8) y al menos una función.' });
+    }
+    try {
+        await crearCuentaEquipo({ nombre, email, password, funciones });
+        res.json({ ok: true });
+    } catch (error) {
+        console.error('Error creando cuenta de equipo:', error.message);
+        res.status(500).json({ ok: false, error: error.message });
+    }
+};
+
 module.exports = {
+    verEquipo,
+    buscarCuentaEquipo,
+    guardarFuncionesEquipo,
+    crearCuentaParaEquipo,
     testPush,
     verRecaudacionGeneral,
     registrarPagoManual,

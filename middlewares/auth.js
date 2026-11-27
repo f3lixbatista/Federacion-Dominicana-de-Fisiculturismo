@@ -14,7 +14,13 @@ const attachUser = async (req, res, next) => {
     if (token) {
         try {
             const user = await getAuthenticatedUser(req);
-            if (user) res.locals.user = user;
+            if (user) {
+                res.locals.user = user;
+                res.locals.menu = {
+                    pesar: puedeEnPesaje(user, 'editar'),
+                    inscribir: tienePermiso(user.role, 'pesaje', 'crear')
+                };
+            }
         } catch (error) {
             console.error('⚠️ Error en procesamiento de sesión:', error.message || error);
         }
@@ -30,6 +36,10 @@ const attachUser = async (req, res, next) => {
     next();
 };
 
+// La función "juez de pesaje" da acceso a la estación de pesaje y a nada más.
+const puedeEnPesaje = (user, accion) =>
+    !!user.funciones?.includes('pesaje') || tienePermiso(user.role, 'pesaje', accion);
+
 const requireAuth = (req, res, next) => {
     if (!res.locals.user) return res.redirect('/login');
     next();
@@ -41,6 +51,8 @@ const checkRole = (allowedRoles = []) => {
         if (!res.locals.user) return res.redirect('/login');
         const role = res.locals.user.role;
         if (allowedRoles.includes(role) || role === 'admin') return next();
+        // Quien es estadístico y además juez conserva el acceso de juez.
+        if (allowedRoles.includes('juez') && res.locals.user.funciones?.includes('juez')) return next();
         return res.status(403).render('404', {
             titulo: 'Acceso Denegado',
             descripcion: 'Tu rango actual no permite ver esta sección.'
@@ -65,4 +77,13 @@ const checkPermiso = (area, accion = 'ver') => {
     };
 };
 
-module.exports = { attachUser, requireAuth, checkRole, checkPermiso };
+const checkPesaje = (accion = 'ver') => (req, res, next) => {
+    if (!res.locals.user) return res.redirect('/login');
+    if (puedeEnPesaje(res.locals.user, accion)) return next();
+    return res.status(403).render('404', {
+        titulo: 'Acceso Denegado',
+        descripcion: 'Tu cuenta no está marcada como juez de pesaje.'
+    });
+};
+
+module.exports = { attachUser, requireAuth, checkRole, checkPermiso, checkPesaje };

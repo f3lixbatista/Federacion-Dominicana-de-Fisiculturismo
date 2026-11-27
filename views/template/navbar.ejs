@@ -30,6 +30,23 @@
 
 <% } %>
 
+<!-- ── DÍA DEL EVENTO (según permisos y funciones) ──────────────── -->
+<% if (locals.user && locals.menu && (menu.pesar || menu.inscribir)) { %>
+<div class="sb-section">
+    <div class="sb-section-title sb-section-title--accent">Día del evento</div>
+    <% if (menu.pesar) { %>
+        <a class="sb-link" href="/inscripcion/pesaje"><i class="fas fa-balance-scale text-warning"></i><span class="sb-link-text">Pesaje y medición</span></a>
+    <% } %>
+    <% if (menu.inscribir) { %>
+        <a class="sb-link" href="/inscripcion"><i class="fas fa-user-plus text-info"></i><span class="sb-link-text">Inscripción asistida</span></a>
+        <% if (locals.user.role === 'estadistico') { %>
+            <a class="sb-link" href="/atletas"><i class="fas fa-users"></i><span class="sb-link-text">Atletas</span></a>
+        <% } %>
+    <% } %>
+</div>
+<div class="sb-divider"></div>
+<% } %>
+
 <!-- ── SECCIÓN PÚBLICA (accesible sin login) ────────────────────── -->
 <div class="sb-section">
     <div class="sb-section-title sb-section-title--accent">Público</div>
@@ -58,6 +75,7 @@
     <a class="sb-link" href="/categorias"><i class="fas fa-tags"></i><span class="sb-link-text">Categorías</span></a>
     <a class="sb-link" href="/categorias/nuevoEvento"><i class="fas fa-calendar-plus"></i><span class="sb-link-text">Crear Evento</span></a>
     <% if (locals.user.role === 'admin') { %>
+    <a class="sb-link" href="/admin/equipo"><i class="fas fa-user-check text-warning"></i><span class="sb-link-text">Jueces y Mesa</span></a>
     <a class="sb-link" href="/admin/roles"><i class="fas fa-shield-alt text-danger"></i><span class="sb-link-text">Roles y Permisos</span></a>
     <% } %>
 

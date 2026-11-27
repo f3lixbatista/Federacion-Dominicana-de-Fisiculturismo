@@ -30,6 +30,13 @@ El administrador del proyecto es Félix Batista (admin principal).
 | `fotografo` | Subida de fotos |
 | `general` | Solo puede afiliarse |
 
+### Funciones del equipo de un evento (desde 2026-11-27)
+Además del rol, una cuenta puede tener **varias funciones**: `juez`, `pesaje`, `estadistico`. Se marcan en `/admin/equipo` ("Jueces y Mesa", solo admin) y viven en `app_metadata.funciones` de Supabase Auth (solo la escribe la service role) — **no** en `staff`/`rol_permisos`, que siguen siendo escribibles con la llave anon mientras no se aplique la migración 012. `staff.area_asignada` es solo una copia para listar el equipo. Lógica en `services/funcionesService.js`.
+- `profiles.role` toma la de más acceso (`estadistico` > `juez`); `pesaje` no es un rol y no lo cambia.
+- `pesaje` solo abre la estación de pesaje (`checkPesaje` en `middlewares/auth.js`). El rol `juez` sin esa marca la ve en modo consulta.
+- Los jueces para paneles salen de `listarJuecesDePanel()`, no de `role='juez'`.
+- Cambiar el rol desde `/admin/roles` borra las marcas.
+
 ---
 
 ## Estructura de archivos actual
@@ -555,6 +562,13 @@ Encontrados probando el flujo real en navegador (no solo leyendo código) — to
 15. **`profiles.role` es un ENUM de Postgres que NO incluye `mc` ni `backstage` — hallazgo 2026-08-05, NO resuelto (decisión de esquema pendiente).** El ENUM `user_role` solo acepta `general/atleta/juez/estadistico/ejecutivo/admin/fotografo/preparador/staff` — pese a que `mc` y `backstage` existen como roles completos en el sistema de permisos dinámico (`roles`/`rol_permisos`, con filas y `puede_ver`/`puede_editar` propios) y aparecen documentados en este archivo como roles reales de rutas como `/eventos/:id/monitor-mc`. Intentar `UPDATE profiles SET role='mc'` falla con `invalid input value for enum user_role: "mc"` — **nadie puede tener hoy una cuenta restringida solo a la estación de MC o Backstage**; en la práctica esas pantallas solo son operables por admin/ejecutivo/estadístico (los roles reales con `ver=true` en esas áreas). Esto también implica que la función "Crear nuevo rol" en `/admin/roles` (`guardarNuevoRol`) crea la fila en `roles` pero **no se puede asignar ningún usuario real a ese rol nuevo** — falla por el mismo motivo. Pendiente decidir entre `ALTER TYPE user_role ADD VALUE ...` (agrega valores fijos, cualquier rol futuro creado desde la UI seguiría sin poder asignarse) o migrar `profiles.role` de ENUM a `TEXT` con constraint/FK contra `roles.nombre` (soporta roles verdaderamente dinámicos, pero requiere revisar todo el código y las políticas RLS que asumen el tipo `user_role`).
 
 **No se tocó** (fuera de alcance, código legacy): `verCalculosEvento`/`calculos.ejs` (superado por Mesa de Cómputo).
+
+### Reglas fijadas en la prueba en producción (2026-11-27)
+- **La estación de pesaje pide sexo, fecha de nacimiento, peso (kg) y estatura (cm)** y valida rangos: la mayoría de los atletas importados no tenía sexo ni fecha y sin ellos no se puede inscribir. Sin `?evento=` elige el único evento abierto o muestra la lista.
+- **La inscripción asistida REEMPLAZA** la selección del atleta en el evento (conserva las filas que siguen marcadas); nunca volver a un `insert` a ciegas. El modal pide la ficha al servidor antes de validar (la lista de la página puede estar atrasada). La selección web no puede pisar filas `aprobado`.
+- **ID-FDFF**: usar `conSiguienteIdfdff()` de `services/idfdffService.js` (máximo numérico y serializado). Ordenar `idfdff` como texto daba siempre FDFF-1000.
+- **Sin atletas repetidos**: `buscarAtletaPorDocumento()` (cédula por dígitos o pasaporte) antes de crear o afiliar. No fijar `profiles.id_fdff`.
+- **Sesión**: la cookie dura 1 h; `footer.ejs` la renueva con cada refresco de token mientras haya una página abierta.
 
 ### Estación de Pesaje (`/inscripcion/pesaje`) — historial y arreglo (2026-07-31)
 `pesajePage`/`eventos/pesaje.ejs` **sí está enrutado y en uso real** (el usuario lo usa en producción para el pesaje físico del día del evento) — una nota anterior que decía "no enrutado desde ninguna vista activa" era incorrecta. Se encontraron y corrigieron dos problemas graves el mismo día:

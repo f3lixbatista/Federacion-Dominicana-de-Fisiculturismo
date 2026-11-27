@@ -239,9 +239,10 @@
     const idEventoActual = "<%= evento.id %>";
 
     async function abrirConfiguracionPaneles() {
-        // 1. Traer todos los usuarios con rol 'juez' de la tabla profiles
-        const { data: profiles } = await _supabase.from('profiles').select('id, nombre').eq('role', 'juez');
-        listaJuecesFDFF = profiles || [];
+        // 1. Traer las personas marcadas como juez (Equipo del evento)
+        const respuesta = await fetch('/eventos/jueces-disponibles');
+        const resultado = respuesta.ok ? await respuesta.json() : null;
+        listaJuecesFDFF = resultado?.jueces || [];
 
         // 2. Traer los paneles ya creados para este evento
         await actualizarSelectorPaneles();

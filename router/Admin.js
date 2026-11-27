@@ -14,6 +14,13 @@ router.post('/corregir-foto-atletica', checkRole(['admin', 'estadistico']), asyn
 // Notificaciones push (solo admin por defecto)
 router.post('/test-push', checkPermiso('notificaciones', 'crear'), adminController.testPush);
 
+// Equipo del evento: quién es juez, juez de pesaje y/o estadístico (solo admin)
+router.use('/equipo', checkRole(['admin']));
+router.get('/equipo', adminController.verEquipo);
+router.get('/equipo/buscar', adminController.buscarCuentaEquipo);
+router.post('/equipo/funciones', adminController.guardarFuncionesEquipo);
+router.post('/equipo/crear', adminController.crearCuentaParaEquipo);
+
 // Gestión de Personal (Staff)
 router.get('/registro_staff', checkPermiso('staff', 'ver'), adminController.verRegistroStaff);
 router.post('/registro_staff/guardar', checkPermiso('staff', 'crear'), adminController.guardarStaff);

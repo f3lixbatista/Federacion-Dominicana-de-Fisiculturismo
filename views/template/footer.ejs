@@ -7,6 +7,34 @@
 
 <script src="https://cdn.datatables.net/datetime/1.1.2/js/dataTables.dateTime.min.js"></script>
 
+<% if (locals.user) { %>
+<script>
+    // La cookie de sesión dura 1 hora. Mientras haya una página abierta, se renueva con cada
+    // refresco del token para que las tablets no se caigan a mitad del pesaje.
+    window.addEventListener('load', function () {
+        if (location.pathname === '/logout') return;
+        function mantenerSesion() {
+            var cliente = (window._supabase && window._supabase.auth) ? window._supabase
+                : window.supabase.createClient("<%= SUPABASE_URL %>", "<%= SUPABASE_ANON_KEY %>");
+            cliente.auth.onAuthStateChange(function (evento, sesion) {
+                if (!sesion || sesion.user.id !== "<%= user.id %>") return;
+                if (['INITIAL_SESSION', 'TOKEN_REFRESHED', 'SIGNED_IN'].indexOf(evento) === -1) return;
+                fetch('/set-session', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ session: sesion })
+                }).catch(function () {});
+            });
+        }
+        if (window.supabase && window.supabase.createClient) return mantenerSesion();
+        var script = document.createElement('script');
+        script.src = '/js/supabase.js';
+        script.onload = mantenerSesion;
+        document.body.appendChild(script);
+    });
+</script>
+<% } %>
+
 <script>
     // Suscripción Universal a Notificaciones Push
     const userRole = "<%= locals.user ? user.role : 'invitado' %>";

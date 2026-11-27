@@ -1,4 +1,5 @@
 const { supabase, supabaseAdmin } = require('../config/supabase');
+const { funcionesDe } = require('./funcionesService');
 
 const SESSION_COOKIE_NAME = process.env.SUPABASE_SESSION_COOKIE_NAME || 'supabase-token';
 
@@ -51,6 +52,7 @@ const getAuthenticatedUser = async (req) => {
         id: data.user.id,
         email: data.user.email,
         role: profile?.role || 'general',
+        funciones: funcionesDe(data.user, profile?.role),
         nombre: profile?.nombre || data.user.email,
         idfdff: profile?.id_fdff || 'SIN ID'
     };

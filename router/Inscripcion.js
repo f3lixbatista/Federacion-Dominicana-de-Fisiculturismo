@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { requireAuth, checkRole, checkPermiso } = require('../middlewares/auth');
+const { requireAuth, checkRole, checkPermiso, checkPesaje } = require('../middlewares/auth');
 const inscripcionController = require('../controllers/inscripcionController');
 const multer = require('multer');
 const upload = multer({ storage: multer.memoryStorage() });
@@ -23,8 +23,8 @@ router.get('/listado-atletas/:eventoId', checkPermiso('pesaje', 'ver'), inscripc
 router.get('/listado-posiciones/:eventoId', checkPermiso('pesaje', 'ver'), inscripcionController.listadoPosiciones);
 router.post('/publicar-listado', checkPermiso('noticias', 'crear'), inscripcionController.publicarListado);
 router.put('/:id', inscripcionController.crearCompetidor);
-router.get('/pesaje', checkPermiso('pesaje', 'ver'), inscripcionController.pesajePage);
-router.post('/pesaje/guardar', checkPermiso('pesaje', 'editar'), inscripcionController.guardarPesajeEstacion);
+router.get('/pesaje', checkPesaje('ver'), inscripcionController.pesajePage);
+router.post('/pesaje/guardar', checkPesaje('editar'), inscripcionController.guardarPesajeEstacion);
 router.get('/:id', inscripcionController.detalleInscripcion);
 
 module.exports = router;
