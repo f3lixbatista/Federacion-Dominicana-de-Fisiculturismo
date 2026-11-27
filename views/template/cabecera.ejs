@@ -183,7 +183,7 @@
         thead { background-color: rgb(0,0,255); }
         .table thead th { border: 2px solid #000; }
         input::placeholder { color: rgba(137,137,137,.5); }
-        input:nth-of-type(1n+1) { background-color: rgb(193,255,118); }
+        input:nth-of-type(1n+1):not([type=checkbox]):not([type=radio]) { background-color: rgb(193,255,118); }
         #campoSenior, #campoDivision { display: none; }
 
         /* Navbar Bootstrap overrides */
@@ -267,7 +267,7 @@
             <span class="badge bg-<%= _rolColor %> user-badge text-<%= (_rolColor === 'warning' || _rolColor === 'light') ? 'dark' : 'white' %>">
                 <%= _soloPesaje ? 'Pesaje' : _rolLabel %>
             </span>
-            <a href="/logout" class="logout d-none d-sm-flex align-items-center gap-1">
+            <a href="/logout" class="logout d-flex align-items-center gap-1">
                 <i class="fas fa-sign-out-alt"></i> Salir
             </a>
         <% } else { %>

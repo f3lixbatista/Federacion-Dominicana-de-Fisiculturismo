@@ -72,6 +72,9 @@
                                             </li>
                                         <% } }); %>
                                         </ul>
+                                        <% if (locals.montoInscrito) { %>
+                                        <p class="fw-bold mb-2">Total de tu inscripción: RD$ <%= montoInscrito.toLocaleString('es-DO') %></p>
+                                        <% } %>
                                         <div class="alert alert-warning py-2 mb-0 small">
                                             <i class="fas fa-lock me-1"></i> Tu inscripción solo puede ser modificada por el <strong>Juez Estadístico</strong> durante el pesaje.
                                         </div>
@@ -173,7 +176,8 @@
                                     <div id="lista-cats-web" style="display:flex;flex-direction:column;">
                                     <% categoriasFiltradas.forEach(function(rel) { %>
                                     <% var nombreCat = rel.categorias ? (rel.categorias.nombre || '') : ''; %>
-                                        <div class="form-check border-bottom py-2 cat-item-web">
+                                    <% var fueraDeMedida = (locals.noElegibles || []).indexOf(rel.id) >= 0; %>
+                                        <div class="form-check border-bottom py-2 cat-item-web<%= fueraDeMedida ? ' opacity-50' : '' %>" <% if (fueraDeMedida) { %>style="order:1"<% } %>>
                                             <input class="form-check-input check-categoria" type="checkbox" name="cat_evento_id"
                                                 value="<%= rel.id %>" id="cat<%= rel.id %>"
                                                 data-costo1="<%= evento.costo_primera_cat %>"
@@ -183,10 +187,12 @@
                                                 data-division="<%= rel.categorias ? (rel.categorias.division || '') : '' %>"
                                                 data-nombre="<%= nombreCat %>"
                                                 onchange="ejecutarCambioInscripcion(this)"
+                                                <% if (fueraDeMedida) { %>data-fisico="no" disabled<% } %>
                                             >
                                             <label class="form-check-label" for="cat<%= rel.id %>">
                                                 <%= rel.categorias ? rel.categorias.nombre : 'Categoría no encontrada' %>
                                                 <span class="text-muted small">— <%= rel.categorias ? (rel.categorias.disciplina || '') : '' %></span>
+                                                <% if (fueraDeMedida) { %><span class="d-block small text-danger">No corresponde a tu peso o estatura</span><% } %>
                                             </label>
                                         </div>
                                     <% }) %>
@@ -384,10 +390,11 @@
 
         if (marcados.length === 0) {
             todosLosChecks.forEach(cb => {
-                cb.disabled = false;
+                const fuera = cb.dataset.fisico === 'no';
+                cb.disabled = fuera;
                 const item = cb.closest('.cat-item-web');
-                item.classList.remove('opacity-50');
-                item.style.order = '';
+                item.classList.toggle('opacity-50', fuera);
+                item.style.order = fuera ? '1' : '';
             });
             return;
         }
@@ -439,7 +446,7 @@
                 esDivisionValida = divPorDiscModal[_divKey].has(divItem);
             }
 
-            const esValida = esGrupoValido && esModalidadValida && esDivisionValida;
+            const esValida = cb.dataset.fisico !== 'no' && esGrupoValido && esModalidadValida && esDivisionValida;
             cb.disabled = !esValida;
             item.classList.toggle('opacity-50', !esValida);
             // Agrupación visual: disponibles arriba, bloqueadas abajo

@@ -173,6 +173,15 @@
     // fila en CADA tecla (sin cache) es lento — ver CLAUDE.md regla #10.
     aplicarFiltroFilasCacheadoFDFF('#buscarAtleta', '#tablaAtletas tbody tr');
 
+    // Tras guardar la pagina se recarga: se repone la busqueda para que se vea lo anotado.
+    const buscador = document.getElementById('buscarAtleta');
+    const busquedaPrevia = sessionStorage.getItem('pesaje_busqueda');
+    if (busquedaPrevia) {
+        sessionStorage.removeItem('pesaje_busqueda');
+        buscador.value = busquedaPrevia;
+        buscador.dispatchEvent(new Event('input'));
+    }
+
     document.getElementById('formGuardarPesaje').addEventListener('submit', async (e) => {
         e.preventDefault();
         const eventoId = document.getElementById('eventoIdInput').value;
@@ -202,6 +211,7 @@
             if (resp.status === 403) return alert('Tu cuenta no tiene permiso para guardar pesajes.');
             const resultado = await resp.json();
             if (resultado.estado) {
+                sessionStorage.setItem('pesaje_busqueda', buscador.value);
                 window.location.reload();
             } else {
                 alert('Error al guardar: ' + resultado.mensaje);

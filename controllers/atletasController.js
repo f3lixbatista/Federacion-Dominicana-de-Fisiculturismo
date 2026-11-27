@@ -1,6 +1,7 @@
 const { supabase, supabaseAdmin } = require('../config/supabase');
 const QRCode = require('qrcode');
-const { conSiguienteIdfdff, buscarAtletaPorDocumento } = require('../services/idfdffService');
+const { invalidarPrefijo } = require('../services/cache');
+const { conSiguienteIdfdff, buscarAtletaPorDocumento, formatearCedula } = require('../services/idfdffService');
 
 const listarAtletas = async (req, res) => {
     try {
@@ -74,6 +75,16 @@ const crearAtleta = async (req, res) => {
             return res.status(409).json({ estado: false, mensaje: `Ya existe un atleta con ese documento: ${repetido.nombre} (${repetido.idfdff || 'sin ID'}).` });
         }
 
+        // Se guarda siempre como FDFF-n: un número suelto no cuenta para la secuencia y se repetiría.
+        const digitado = String(idfdff || '').trim().toUpperCase().replace(/^(FDFF)?[\s-]*(?=\d+$)/, '');
+        const idDigitado = /^\d+$/.test(digitado) ? `FDFF-${Number(digitado)}` : digitado;
+        if (idDigitado) {
+            const { data: dueno, error: errId } = await supabaseAdmin
+                .from('atletas').select('nombre').eq('idfdff', idDigitado).limit(1);
+            if (errId) throw errId;
+            if (dueno.length) return res.status(409).json({ estado: false, mensaje: `El ${idDigitado} ya es de ${dueno[0].nombre}.` });
+        }
+
         const { data: authData, error: authError } = await supabaseAdmin.auth.admin.createUser({
             email,
             password,
@@ -88,7 +99,7 @@ const crearAtleta = async (req, res) => {
         // 2. Crear Perfil. profiles.id_fdff es una secuencia aparte y única: no se toca.
         const { error: errorProfile } = await supabaseAdmin
             .from('profiles')
-            .upsert({ id: newUserId, nombre, role: 'atleta', cedula, email }, { onConflict: 'id' });
+            .upsert({ id: newUserId, nombre, role: 'atleta', cedula: formatearCedula(cedula), email }, { onConflict: 'id' });
 
         if (errorProfile) throw new Error('Error en Profile: ' + errorProfile.message);
 
@@ -99,11 +110,11 @@ const crearAtleta = async (req, res) => {
                 id: newUserId,
                 nombre,
                 email,
-                cedula: cedula || null,
+                cedula: formatearCedula(cedula),
                 idfdff: idfdffFinal,
                 estatus_afiliacion: 'habilitado',
                 fecha_ultima_renovacion: `${new Date().getFullYear()}-12-31`,
-                pasaporte,
+                pasaporte: pasaporte?.trim() || null,
                 nacionalidad,
                 fecha_nacimiento,
                 sexo,
@@ -127,13 +138,15 @@ const crearAtleta = async (req, res) => {
             }]);
 
         // Se respeta el ID digitado; si no viene, se toma el siguiente de la secuencia.
-        const { error: errorAtleta } = (idfdff && idfdff.trim())
-            ? await guardar(idfdff.trim())
-            : await conSiguienteIdfdff(guardar);
+        let asignado = idDigitado;
+        const { error: errorAtleta } = idDigitado
+            ? await guardar(idDigitado)
+            : await conSiguienteIdfdff((siguiente) => { asignado = siguiente; return guardar(siguiente); });
 
         if (errorAtleta) throw new Error('Error en Atletas: ' + errorAtleta.message);
 
-        res.json({ estado: true, mensaje: 'Atleta creado y guardado con éxito.' });
+        invalidarPrefijo('/atletas');
+        res.json({ estado: true, mensaje: 'Atleta creado y guardado con éxito.', idfdff: asignado });
     } catch (error) {
         console.error('🔥 Error en crearAtleta:', error.message);
         res.status(500).json({ estado: false, mensaje: error.message });
@@ -223,6 +236,7 @@ const actualizarAtleta = async (req, res) => {
 
         if (error) throw error;
 
+        invalidarPrefijo('/atletas');
         res.json({ estado: true, mensaje: 'Atleta actualizado con éxito' });
     } catch (error) {
         console.error('Error en PUT atleta:', error.message);
@@ -237,7 +251,7 @@ const solicitarAfiliacion = async (req, res) => {
 
     try {
         const { data: atletaExistente } = await supabaseAdmin
-            .from('atletas').select('idfdff').eq('id', usuarioId).maybeSingle();
+            .from('atletas').select('idfdff, estatus_afiliacion').eq('id', usuarioId).maybeSingle();
 
         const repetido = await buscarAtletaPorDocumento({ cedula: req.body.cedula, pasaporte: req.body.pasaporte, excluirId: usuarioId });
         if (repetido) {
@@ -252,7 +266,8 @@ const solicitarAfiliacion = async (req, res) => {
         for (const campo of ['descargo_firmado', 'fecha_firma_descargo', 'pesaje_evento_id', 'pesaje_fecha', 'fecha_ultima_renovacion', 'created_at']) {
             delete datosAfiliacion[campo];
         }
-        datosAfiliacion.estatus_afiliacion = 'pendiente';
+        datosAfiliacion.estatus_afiliacion = atletaExistente?.estatus_afiliacion === 'habilitado' ? 'habilitado' : 'pendiente';
+        if (datosAfiliacion.cedula) datosAfiliacion.cedula = formatearCedula(datosAfiliacion.cedula);
 
         const guardar = (idfdff) => supabaseAdmin.from('atletas').upsert({ ...datosAfiliacion, idfdff });
         const { error } = atletaExistente?.idfdff
@@ -269,6 +284,7 @@ const solicitarAfiliacion = async (req, res) => {
             ...(rolActual === 'general' ? { role: 'atleta' } : {})
         }).eq('id', usuarioId);
 
+        invalidarPrefijo('/atletas');
         res.json({ estado: true, mensaje: "Solicitud enviada correctamente" });
     } catch (error) {
         console.error("🔥 Error en solicitarAfiliacion:", error.message);
@@ -334,6 +350,7 @@ const validarAfiliacion = async (req, res) => {
 
         // Nota: El rol ya fue asignado durante la solicitud de afiliación web
         // o durante la creación manual por el administrador.
+        invalidarPrefijo('/atletas');
         res.json({ estado: true, mensaje: `Atleta ${nuevoEstatus} correctamente.` });
     } catch (error) {
         console.error("🔥 Error validando afiliación:", error.message);

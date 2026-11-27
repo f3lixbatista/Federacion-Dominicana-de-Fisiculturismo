@@ -202,6 +202,19 @@ const prepararEventoPage = async (req, res) => {
     }
 };
 
+// En categorias de parejas los dos llevan el mismo dorsal. No se registra quien va con quien: se une
+// el primer hombre inscrito con la primera mujer, el segundo con la segunda, etc.
+function _gruposDeDorsal(cat, comps) {
+    if (!/pairs|parejas/i.test(`${cat.categorias?.disciplina} ${cat.categorias?.nombre}`)) return comps.map(c => [c]);
+    const hombres = comps.filter(c => c.atletas?.sexo === 'M');
+    const mujeres = comps.filter(c => c.atletas?.sexo === 'F');
+    if (!hombres.length || !mujeres.length || hombres.length + mujeres.length !== comps.length) {
+        return comps.reduce((g, c, i) => (i % 2 ? g[g.length - 1].push(c) : g.push([c]), g), []);
+    }
+    const total = Math.max(hombres.length, mujeres.length);
+    return Array.from({ length: total }, (_, i) => [hombres[i], mujeres[i]].filter(Boolean));
+}
+
 const oficializarPreparacion = async (req, res) => {
     const { eventoId, logistica, actividades } = req.body;
 
@@ -249,7 +262,7 @@ const oficializarPreparacion = async (req, res) => {
         // 2. Dorsaleo correlativo automático
         const { data: categoriasOrdenadas, error: categoriasError } = await supabaseAdmin
             .from('eventos_categorias')
-            .select('id')
+            .select('id, categorias(nombre, disciplina)')
             .eq('evento_id', eventoId)
             .in('estatus_logistica', ['abierta activa', 'abierta exhibicion', 'exhibicion'])
             .order('orden_secuencia_categoria', { ascending: true });
@@ -264,7 +277,7 @@ const oficializarPreparacion = async (req, res) => {
             // Una sola query para todos los competidores de todas las categorías
             const { data: todosComps, error: errComps } = await supabaseAdmin
                 .from('competidores')
-                .select('id, evento_cat_id, created_at')
+                .select('id, evento_cat_id, created_at, atletas(sexo)')
                 .eq('id_evento', eventoId)
                 .in('evento_cat_id', catIds)
                 .order('created_at', { ascending: true });
@@ -282,8 +295,9 @@ const oficializarPreparacion = async (req, res) => {
             const batchUpdates = [];
             let contadorDorsal = 1;
             for (const cat of categoriasOrdenadas) {
-                for (const comp of (compsPorCat[cat.id] || [])) {
-                    batchUpdates.push({ id: comp.id, numero_atleta: contadorDorsal++ });
+                for (const grupo of _gruposDeDorsal(cat, compsPorCat[cat.id] || [])) {
+                    grupo.forEach(comp => batchUpdates.push({ id: comp.id, numero_atleta: contadorDorsal }));
+                    contadorDorsal++;
                 }
             }
 

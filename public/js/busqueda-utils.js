@@ -8,7 +8,13 @@
     var RE_DIACRITICOS = new RegExp('[' + String.fromCharCode(0x0300) + '-' + String.fromCharCode(0x036f) + ']', 'g');
 
     function normalizarBusquedaFDFF(s) {
-        return (s == null ? '' : s.toString()).toLowerCase().normalize('NFD').replace(RE_DIACRITICOS, '');
+        // Cédulas y teléfonos están guardados con y sin guiones: se comparan sin ellos.
+        return (s == null ? '' : s.toString()).toLowerCase().normalize('NFD').replace(RE_DIACRITICOS, '').replace(/(\d)-(?=\d)/g, '$1');
+    }
+
+    // Cada palabra por separado: "andres perez" tambien encuentra a "Perez Andres Manuel".
+    function contieneFDFF(texto, val) {
+        return val.split(' ').every(function (palabra) { return texto.indexOf(palabra) !== -1; });
     }
 
     // Retrasa la ejecucion de fn hasta que pasen ms milisegundos sin nuevas
@@ -29,7 +35,7 @@
     function filtrarFilasFDFF(inputEl, filaSelector) {
         var val = normalizarBusquedaFDFF(inputEl.value);
         document.querySelectorAll(filaSelector).forEach(function (fila) {
-            fila.style.display = normalizarBusquedaFDFF(fila.innerText || fila.textContent).indexOf(val) !== -1 ? '' : 'none';
+            fila.style.display = contieneFDFF(normalizarBusquedaFDFF(fila.innerText || fila.textContent), val) ? '' : 'none';
         });
     }
 
@@ -48,11 +54,11 @@
                 return { fila: fila, texto: normalizarBusquedaFDFF(fila.textContent) };
             });
         }
-        input.addEventListener('keyup', debounceFDFF(function () {
+        input.addEventListener('input', debounceFDFF(function () {
             if (!cache) construirCache();
             var val = normalizarBusquedaFDFF(input.value);
             cache.forEach(function (item) {
-                item.fila.style.display = !val || item.texto.indexOf(val) !== -1 ? '' : 'none';
+                item.fila.style.display = contieneFDFF(item.texto, val) ? '' : 'none';
             });
         }, 150));
     }
@@ -76,7 +82,7 @@
                 normalizado = normalizarBusquedaFDFF(dataFila.join(' '));
                 cacheFila[rowIdx] = normalizado;
             }
-            return normalizado.indexOf(val) !== -1;
+            return contieneFDFF(normalizado, val);
         });
 
         input.addEventListener('keyup', debounceFDFF(function () { table.draw(); }, 150));
@@ -114,7 +120,7 @@
                 normalizado = normalizarBusquedaFDFF(dataFila.join(' '));
                 cacheFila[rowIdx] = normalizado;
             }
-            return normalizado.indexOf(val) !== -1;
+            return contieneFDFF(normalizado, val);
         });
 
         $input.off('keyup.DT search.DT input.DT paste.DT cut.DT');

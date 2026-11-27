@@ -501,7 +501,10 @@ const imprimirBoletas = async (req, res) => {
             .order('orden_secuencia_categoria', { ascending: true });
 
         if (error) throw error;
-        res.render('estadisticas/print_boletas', { categorias });
+        const { data: evento, error: errEv } = await supabaseAdmin
+            .from('eventos').select('nombre').eq('id', idEvento).single();
+        if (errEv) throw errEv;
+        res.render('estadisticas/print_boletas', { categorias: categorias.filter(c => c.competidores.length), evento });
     } catch (e) {
         res.redirect('/eventos');
     }

@@ -125,9 +125,16 @@
                                 <a href="/inscripcion/pesaje?evento=<%= evento.id %>" class="btn btn-dark w-100 mb-2">
                                     <i class="fas fa-balance-scale"></i> PESAJE Y MEDICIÓN
                                 </a>
-                                <a href="/eventos/<%= evento.id %>/votacion" class="btn btn-outline-dark w-100">
-                                    <i class="fas fa-clipboard-check"></i> BOLETAS DE VOTACIÓN
+                                <% if (user.role !== 'estadistico' || (user.funciones || []).includes('juez')) { %>
+                                <a href="/eventos/<%= evento.id %>/votacion" class="btn btn-outline-dark w-100 mb-2">
+                                    <i class="fas fa-clipboard-check"></i> BOLETA DIGITAL DEL JUEZ
                                 </a>
+                                <% } %>
+                                <% if (user.role !== 'juez') { %>
+                                <a href="/estadisticas/<%= evento.id %>/imprimir-boletas" target="_blank" class="btn btn-outline-dark w-100">
+                                    <i class="fas fa-print"></i> IMPRIMIR BOLETAS
+                                </a>
+                                <% } %>
                             </div>
                         <% } %>
 

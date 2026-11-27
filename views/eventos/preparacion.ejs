@@ -551,7 +551,9 @@
             cantidad_jueces: cant
         });
 
-        if (error) return alert('Error creando el panel: ' + error.message);
+        if (error) return alert(/row-level security/.test(error.message)
+            ? 'Solo el administrador puede crear paneles de jueces.'
+            : 'Error creando el panel: ' + error.message);
         location.reload();
     }
 

@@ -45,7 +45,8 @@ async function buscarAtletaPorDocumento({ cedula, pasaporte, excluirId }) {
     const ced = _soloDigitos(cedula);
     const pas = _soloAlfanum(pasaporte);
     const cedulaUtil = ced.length >= 9 && !/^0+$/.test(ced);
-    const pasaporteUtil = pas.length >= 6;
+    // "No tiene" o "Ninguno" no son un pasaporte: sin esto, el segundo que lo escribe queda bloqueado.
+    const pasaporteUtil = pas.length >= 6 && _soloDigitos(pas).length >= 3;
     if (!cedulaUtil && !pasaporteUtil) return null;
 
     const atletas = await _todosLosAtletas('id, idfdff, nombre, cedula, pasaporte');
@@ -55,4 +56,10 @@ async function buscarAtletaPorDocumento({ cedula, pasaporte, excluirId }) {
     )) || null;
 }
 
-module.exports = { siguienteIdfdff, conSiguienteIdfdff, buscarAtletaPorDocumento };
+const formatearCedula = (v) => {
+    const d = _soloDigitos(v);
+    if (d.length === 11) return `${d.slice(0, 3)}-${d.slice(3, 10)}-${d.slice(10)}`;
+    return String(v || '').trim() || null;
+};
+
+module.exports = { siguienteIdfdff, conSiguienteIdfdff, buscarAtletaPorDocumento, formatearCedula };

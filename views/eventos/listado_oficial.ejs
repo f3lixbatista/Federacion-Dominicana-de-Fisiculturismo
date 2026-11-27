@@ -182,6 +182,7 @@ async function publicarListado() {
                 tipo: '<%= tipo %>'
             })
         });
+        if (resp.status === 403) throw new Error('tu cuenta no puede publicar noticias. Pídelo al administrador.');
         const json = await resp.json();
         if (json.ok) {
             btn.textContent = '✅ Publicado';

@@ -70,7 +70,11 @@
                     <% arrayAtletas.forEach(atleta => { %>
                         <tr>
                             <td><%= atleta.cedula %></td>
-                            <td class="fw-bold fs-5"><%= atleta.nombre %></td>
+                            <td class="fw-bold fs-5"><%= atleta.nombre %>
+                                <% const insc = (locals.estadoInscripcion || {})[atleta.id]; %>
+                                <% if (insc === 'pendiente') { %><span class="badge bg-warning text-dark ms-2">Preinscrito: falta oficializar</span><% } %>
+                                <% if (insc === 'listo') { %><span class="badge bg-success ms-2">Inscrito</span><% } %>
+                            </td>
                             <td><%= atleta.idfdff || 'Sin ID' %></td>
                             <td>
                                 <button class="btn btn-warning btn-sm fw-bold px-3" 

@@ -73,7 +73,7 @@
     <div class="header-text">
         <h2>Federación Dominicana de Fisiculturismo y Fitness</h2>
         <h3>Miembro Oficial de la International Federation of Bodybuilding (IFBB)</h3>
-        <p><%= evento.lugar || 'Santo Domingo, República Dominicana' %> &nbsp;|&nbsp; <%= evento.fecha_display || new Date().toLocaleDateString('es-DO', {year:'numeric',month:'long',day:'numeric'}) %></p>
+        <p><%= evento.lugar || 'Santo Domingo, República Dominicana' %> &nbsp;|&nbsp; <%= evento.fecha_display || new Date().toLocaleDateString('es-DO', {year:'numeric',month:'long',day:'numeric',timeZone:'America/Santo_Domingo'}) %></p>
     </div>
 </div>
 
@@ -166,7 +166,7 @@
 <!-- ── PIE ────────────────────────────────────────────────── -->
 <div class="pie">
     Federación Dominicana de Fisiculturismo y Fitness (FDFF) — Miembro oficial de la IFBB International Federation of Bodybuilding &amp; Fitness<br>
-    Documento generado el <%= new Date().toLocaleDateString('es-DO', {weekday:'long',year:'numeric',month:'long',day:'numeric'}) %> a las <%= new Date().toLocaleTimeString('es-DO', {hour:'2-digit',minute:'2-digit'}) %>
+    Documento generado el <%= new Date().toLocaleDateString('es-DO', {weekday:'long',year:'numeric',month:'long',day:'numeric',timeZone:'America/Santo_Domingo'}) %> a las <%= new Date().toLocaleTimeString('es-DO', {hour:'2-digit',minute:'2-digit',timeZone:'America/Santo_Domingo'}) %>
 </div>
 
 </body>

@@ -55,6 +55,16 @@ const inscripcionPage = async (req, res) => {
             if (error) throw error;
         }
 
+        const estadoInscripcion = {};
+        if (evento?.id) {
+            const { data: filas, error: errFilas } = await supabaseAdmin
+                .from('competidores').select('atleta_id, estatus_pesaje').eq('id_evento', evento.id).limit(5000);
+            if (errFilas) throw errFilas;
+            filas.forEach(f => {
+                if (estadoInscripcion[f.atleta_id] !== 'pendiente') estadoInscripcion[f.atleta_id] = f.estatus_pesaje === 'aprobado' ? 'listo' : 'pendiente';
+            });
+        }
+
         // Calcular precios efectivos (Early Bird si aplica)
         const ahora = new Date();
         const esPrecioOferta = evento?.fecha_limite_oferta && ahora <= new Date(evento.fecha_limite_oferta);
@@ -92,6 +102,7 @@ const inscripcionPage = async (req, res) => {
         }
 
         res.render('eventos/inscripcion', {
+            estadoInscripcion,
             eventoActual: evento || { nombre: 'Sin evento activo', estado: 'cerrado', id: null },
             arrayAtletas: arrayAtletas || [],
             arrayCategorias,
@@ -156,7 +167,8 @@ const inscripcionAtletaPage = async (req, res) => {
                 eventos_categorias (
                     id,
                     categoria_id,
-                    categorias (nombre, modalidad, disciplina, division, sexo)
+                    orden_secuencia_categoria,
+                    categorias (nombre, modalidad, disciplina, division, sexo, edad_min, edad_max, parametro, peso_min, peso_max, estatura_min, estatura_max)
                 )
             `)
             .eq('estado', 'inscripcion')
@@ -187,14 +199,19 @@ const inscripcionAtletaPage = async (req, res) => {
         // Buscamos los datos del atleta logueado para el filtrado inteligente
         const { data: atleta } = await supabaseAdmin
             .from('atletas')
-            .select('nombre, fecha_nacimiento, sexo')
+            .select('nombre, fecha_nacimiento, sexo, peso, estatura')
             .eq('id', res.locals.user.id)
             .single();
+
+        eventoEspecifico.eventos_categorias.sort((a, b) => (a.orden_secuencia_categoria || 0) - (b.orden_secuencia_categoria || 0));
+        const noElegibles = atleta
+            ? eventoEspecifico.eventos_categorias.filter(r => r.categorias && _erroresFisicos(atleta, r.categorias).length).map(r => r.id)
+            : [];
 
         // Categorías inscritas + estado del comprobante
         const { data: yaInscritas } = await supabaseAdmin
             .from('competidores')
-            .select('evento_cat_id, url_comprobante_pago, pago_validado, fecha_subida_pago')
+            .select('evento_cat_id, url_comprobante_pago, pago_validado, fecha_subida_pago, monto_total')
             .eq('atleta_id', res.locals.user.id)
             .eq('id_evento', evento);
 
@@ -220,6 +237,8 @@ const inscripcionAtletaPage = async (req, res) => {
             eventoId: evento,
             atleta: atleta || null,
             categoriasInscritas,
+            noElegibles,
+            montoInscrito: (yaInscritas || []).reduce((s, x) => s + Number(x.monto_total || 0), 0),
             estadoPago,
             cuentasBancarias: cuentasBancarias || []
         });
@@ -453,41 +472,42 @@ async function _validarElegibilidadFisica(atleta, eventoCatIds) {
         .in('id', eventoCatIds);
     if (error) throw error;
 
+    return (seleccionadas || []).flatMap(ec => _erroresFisicos(atleta, ec.categorias || {}));
+}
+
+function _erroresFisicos(atleta, cat) {
     const errores = [];
-    for (const ec of (seleccionadas || [])) {
-        const cat = ec.categorias || {};
 
-        // Estatura: se respeta el rango de la clase (Class A/B/...) si la categoria lo define,
-        // sea cual sea el parametro (aplica tambien a Men's Classic Physique).
-        if (atleta.estatura) {
-            if (cat.estatura_min != null && atleta.estatura < cat.estatura_min) {
-                errores.push(`"${cat.nombre}": estatura ${atleta.estatura}cm está por debajo del mínimo (${cat.estatura_min}cm).`);
-            }
-            if (cat.estatura_max != null && cat.estatura_max < 1000 && atleta.estatura > cat.estatura_max) {
-                errores.push(`"${cat.nombre}": estatura ${atleta.estatura}cm excede el máximo (${cat.estatura_max}cm).`);
+    // Estatura: se respeta el rango de la clase (Class A/B/...) si la categoria lo define,
+    // sea cual sea el parametro (aplica tambien a Men's Classic Physique).
+    if (atleta.estatura) {
+        if (cat.estatura_min != null && atleta.estatura < cat.estatura_min) {
+            errores.push(`"${cat.nombre}": estatura ${atleta.estatura}cm está por debajo del mínimo (${cat.estatura_min}cm).`);
+        }
+        if (cat.estatura_max != null && cat.estatura_max < 1000 && atleta.estatura > cat.estatura_max) {
+            errores.push(`"${cat.nombre}": estatura ${atleta.estatura}cm excede el máximo (${cat.estatura_max}cm).`);
+        }
+    }
+
+    const disc = _normDiscValidacion(cat.disciplina);
+    const offset = _offsetRelacion(disc, atleta.estatura);
+    if (offset != null) {
+        if (atleta.estatura && atleta.peso) {
+            const pesoMax = atleta.estatura - offset;
+            if (atleta.peso > pesoMax) {
+                errores.push(`"${cat.nombre}": peso ${atleta.peso}kg excede el máximo permitido (${pesoMax.toFixed(1)}kg) para ${atleta.estatura}cm de estatura.`);
             }
         }
+        return errores;
+    }
 
-        const disc = _normDiscValidacion(cat.disciplina);
-        const offset = _offsetRelacion(disc, atleta.estatura);
-        if (offset != null) {
-            if (atleta.estatura && atleta.peso) {
-                const pesoMax = atleta.estatura - offset;
-                if (atleta.peso > pesoMax) {
-                    errores.push(`"${cat.nombre}": peso ${atleta.peso}kg excede el máximo permitido (${pesoMax.toFixed(1)}kg) para ${atleta.estatura}cm de estatura.`);
-                }
-            }
-            continue;
+    // Peso: se respeta el rango de la categoria si lo define.
+    if (atleta.peso) {
+        if (cat.peso_min != null && atleta.peso < cat.peso_min) {
+            errores.push(`"${cat.nombre}": peso ${atleta.peso}kg está por debajo del mínimo (${cat.peso_min}kg).`);
         }
-
-        // Peso: se respeta el rango de la categoria si lo define.
-        if (atleta.peso) {
-            if (cat.peso_min != null && atleta.peso < cat.peso_min) {
-                errores.push(`"${cat.nombre}": peso ${atleta.peso}kg está por debajo del mínimo (${cat.peso_min}kg).`);
-            }
-            if (cat.peso_max != null && cat.peso_max < 1000 && atleta.peso > cat.peso_max) {
-                errores.push(`"${cat.nombre}": peso ${atleta.peso}kg excede el máximo (${cat.peso_max}kg).`);
-            }
+        if (cat.peso_max != null && cat.peso_max < 1000 && atleta.peso > cat.peso_max) {
+            errores.push(`"${cat.nombre}": peso ${atleta.peso}kg excede el máximo (${cat.peso_max}kg).`);
         }
     }
     return errores;
@@ -828,7 +848,7 @@ const descargoAtleta = async (req, res) => {
 
         const totalPagado = (inscripciones || []).reduce((s, c) => s + (c.monto_total || 0), 0);
         const fechaDisplay = evento?.fecha_inicio
-            ? new Date(evento.fecha_inicio).toLocaleDateString('es-DO', { year: 'numeric', month: 'long', day: 'numeric' })
+            ? new Date(evento.fecha_inicio).toLocaleDateString('es-DO', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' })
             : '';
 
         res.render('atleta_vistas/descargo_print', {
