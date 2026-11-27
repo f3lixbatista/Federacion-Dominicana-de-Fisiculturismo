@@ -1129,7 +1129,9 @@ async function abrirModalInscripcion(id, nombre, sexo, fechaNac, estatura, peso,
             const buscada = soloDigitos(datos.cedula);
             if (!buscada) return { mensaje: 'No se pudo leer el número de cédula: búscalo a mano.', nivel: 'warning' };
 
-            const atleta = listaAtletasGlobal.find((a) => soloDigitos(a.cedula) === buscada);
+            // Muchas cédulas importadas perdieron el cero inicial.
+            const sinCeros = (v) => soloDigitos(v).replace(/^0+/, '');
+            const atleta = listaAtletasGlobal.find((a) => sinCeros(a.cedula) === sinCeros(buscada));
             if (atleta) {
                 seleccionarAtleta(atleta.id);
                 return { mensaje: `Atleta encontrado: ${atleta.nombre}.`, nivel: 'success' };

@@ -38,7 +38,9 @@ function conSiguienteIdfdff(tarea) {
 const _soloDigitos = (v) => String(v || '').replace(/\D/g, '');
 const _soloAlfanum = (v) => String(v || '').replace(/[^a-z0-9]/gi, '').toUpperCase();
 
-// Las cédulas están guardadas con y sin guiones: se comparan solo por dígitos.
+// Las cédulas están guardadas con y sin guiones, y muchas importadas perdieron el cero inicial:
+// se comparan solo por dígitos y sin ceros a la izquierda.
+const _claveCedula = (v) => _soloDigitos(v).replace(/^0+/, '');
 async function buscarAtletaPorDocumento({ cedula, pasaporte, excluirId }) {
     const ced = _soloDigitos(cedula);
     const pas = _soloAlfanum(pasaporte);
@@ -48,7 +50,7 @@ async function buscarAtletaPorDocumento({ cedula, pasaporte, excluirId }) {
 
     const atletas = await _todosLosAtletas('id, idfdff, nombre, cedula, pasaporte');
     return atletas.find(a => a.id !== excluirId && (
-        (cedulaUtil && _soloDigitos(a.cedula) === ced) ||
+        (cedulaUtil && _claveCedula(a.cedula) === _claveCedula(ced)) ||
         (pasaporteUtil && _soloAlfanum(a.pasaporte) === pas)
     )) || null;
 }
