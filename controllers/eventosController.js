@@ -279,6 +279,7 @@ const oficializarPreparacion = async (req, res) => {
                 .from('competidores')
                 .select('id, evento_cat_id, created_at, atletas(sexo)')
                 .eq('id_evento', eventoId)
+                .eq('estatus_pesaje', 'aprobado')
                 .in('evento_cat_id', catIds)
                 .order('created_at', { ascending: true });
 

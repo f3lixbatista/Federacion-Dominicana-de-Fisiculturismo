@@ -11,6 +11,8 @@ router.get('/', estadisticasController.listarEstadisticas);
 // 4. MESA DE CÓMPUTO PARA UNA CATEGORÍA ESPECÍFICA
 router.get('/mesa-computo/:eventoCatId', checkPermiso('computo', 'ver'), estadisticasController.verMesaComputo);
 
+router.post('/guardar-voto', checkPermiso('computo', 'editar'), estadisticasController.guardarVoto);
+
 // 5. OFICIALIZAR CATEGORÍA Y GUARDAR RESULTADOS FINALES
 router.post('/oficializar-categoria', checkPermiso('computo', 'editar'), estadisticasController.oficializarCategoria);
 

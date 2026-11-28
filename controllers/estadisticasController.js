@@ -118,7 +118,16 @@ const verMesaComputo = async (req, res) => {
             .from('competidores')
             .select('atleta_id, numero_atleta, puntos_totales, atletas(nombre)')
             .eq('evento_cat_id', eventoCatId)
+            .eq('estatus_pesaje', 'aprobado')
             .order('numero_atleta', { ascending: true });
+
+        const { data: categorias, error: errCats } = await supabaseAdmin
+            .from('eventos_categorias')
+            .select('id, categorias(nombre), competidores(estatus_pesaje)')
+            .eq('evento_id', categoriaRel.evento_id)
+            .neq('estatus_logistica', 'cerrada')
+            .order('orden_secuencia_categoria', { ascending: true });
+        if (errCats) throw errCats;
 
         // Lógica Automática de Fase (Si no se fuerza por URL)
         let faseTrabajo = fase;
@@ -150,10 +159,46 @@ const verMesaComputo = async (req, res) => {
             jueces: (jueces || []).map(j => ({ id: j.profiles.id, nombre: j.profiles.nombre })),
             atletas: (atletas || []).map(a => ({ id: a.atleta_id, dorsal: a.numero_atleta, nombre: a.atletas?.nombre || '—', puntos_r1: a.puntos_totales || 0 })),
             mapaVotos,
-            faseTrabajo
+            faseTrabajo,
+            categorias: categorias
+                .filter(c => c.competidores.some(x => x.estatus_pesaje === 'aprobado'))
+                .map(c => ({ id: c.id, nombre: c.categorias?.nombre }))
         });
     } catch (error) {
         res.status(500).send('Error: ' + error.message);
+    }
+};
+
+// El voto digitado pasa por el servidor: RLS rechaza la escritura directa del estadístico.
+const guardarVoto = async (req, res) => {
+    const { eventoCatId, juezId, atletaId, posicion, fase } = req.body;
+    const lugar = Number(posicion);
+    if (!eventoCatId || !juezId || !atletaId || !Number.isInteger(lugar) || lugar < 1
+        || ![...FASES_ORDEN, 'absoluto'].includes(fase)) {
+        return res.status(400).json({ estado: false, mensaje: 'Voto incompleto o no válido.' });
+    }
+
+    try {
+        const { data: competidor, error: errComp } = await supabaseAdmin
+            .from('competidores').select('id_evento')
+            .eq('evento_cat_id', eventoCatId).eq('atleta_id', atletaId).limit(1);
+        if (errComp) throw errComp;
+        if (!competidor.length) return res.status(400).json({ estado: false, mensaje: 'El atleta no está en esta categoría.' });
+
+        const { error } = await supabaseAdmin.from('votaciones_jueces').upsert({
+            id_evento: competidor[0].id_evento,
+            evento_cat_id: eventoCatId,
+            juez_id: juezId,
+            atleta_id: atletaId,
+            posicion_asignada: lugar,
+            fase_competencia: fase
+        }, { onConflict: 'evento_cat_id,juez_id,atleta_id,fase_competencia' });
+        if (error) throw error;
+
+        res.json({ estado: true });
+    } catch (error) {
+        console.error('Error guardando voto:', error.message);
+        res.status(500).json({ estado: false, mensaje: error.message });
     }
 };
 
@@ -497,6 +542,7 @@ const imprimirBoletas = async (req, res) => {
             .from('eventos_categorias')
             .select('id, categorias(nombre, modalidad), competidores(numero_atleta, atletas(nombre))')
             .eq('evento_id', idEvento)
+            .eq('competidores.estatus_pesaje', 'aprobado')
             .neq('estatus_logistica', 'cerrada')
             .order('orden_secuencia_categoria', { ascending: true });
 
@@ -927,6 +973,7 @@ module.exports = {
     calcularPosiciones,
     verMesaComputo,
     verMesaEstadisticas,
+    guardarVoto,
     oficializarCategoria,
     prepararPremiacion,
     verGestionAbsolutos,

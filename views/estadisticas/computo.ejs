@@ -13,6 +13,18 @@
     <!-- SELECTOR DE FASE DE COMPETENCIA Y PANEL DE JUECES -->
     <div class="card p-3 mb-4 bg-light shadow-sm">
         <div class="d-flex align-items-center gap-3 mb-3 flex-wrap">
+            <label class="fw-bold text-secondary mb-0" for="selectCategoria">CATEGORÍA:</label>
+            <select id="selectCategoria" class="form-select border-primary fw-bold" style="max-width: 480px;"
+                    onchange="window.location.href = '/estadisticas/mesa-computo/' + this.value">
+                <% if (!categorias.some(c => c.id === catRelId)) { %>
+                    <option value="" selected disabled>Elige una categoría…</option>
+                <% } %>
+                <% categorias.forEach(c => { %>
+                    <option value="<%= c.id %>" <%= c.id === catRelId ? 'selected' : '' %>><%= c.nombre %></option>
+                <% }) %>
+            </select>
+        </div>
+        <div class="d-flex align-items-center gap-3 mb-3 flex-wrap">
             <label class="fw-bold text-secondary mb-0">FASE DE EVALUACIÓN:</label>
             <select id="selectFase" class="form-select border-success fw-bold" style="width: 260px;" onchange="recargarMesaComputo()">
                 <option value="eliminatoria" <%= faseTrabajo === 'eliminatoria' ? 'selected' : '' %>>Eliminatoria (>15 atletas → Top 15)</option>
@@ -248,27 +260,30 @@
 
     // GUARDAR VOTOS AUTOMÁTICAMENTE CUANDO EL ESTADÍSTICO LOS DIGITE (Vía Asistida)
     document.querySelectorAll('.input-voto-juez').forEach(input => {
-        input.addEventListener('change', async (e) => {
-            const idEvento = document.getElementById('idEvento').value;
-            const idCatRel = document.getElementById('idCatRel').value;
-            const fase = document.getElementById('selectFase').value;
-            
-            const juezId = e.target.dataset.juezId;
-            const atletaId = e.target.dataset.atletaId;
-            const valor = parseInt(e.target.value);
-
+        input.addEventListener('change', async () => {
+            const valor = parseInt(input.value);
+            input.classList.remove('border-success', 'border-danger', 'border-3');
             if (!valor) return;
-            if (!_supabase) return console.error("Upsert fallido: Supabase no inicializado.");
 
-            // Guardamos o actualizamos directamente en Supabase (upsert)
-            await _supabase.from('votaciones_jueces').upsert({
-                id_evento: idEvento,
-                evento_cat_id: idCatRel,
-                juez_id: juezId,
-                atleta_id: atletaId,
-                posicion_asignada: valor,
-                fase_competencia: fase
-            }, { onConflict: 'evento_cat_id,juez_id,atleta_id,fase_competencia' });
+            try {
+                const res = await fetch('/estadisticas/guardar-voto', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        eventoCatId: document.getElementById('idCatRel').value,
+                        juezId: input.dataset.juezId,
+                        atletaId: input.dataset.atletaId,
+                        posicion: valor,
+                        fase: document.getElementById('selectFase').value
+                    })
+                });
+                const data = await res.json();
+                if (!data.estado) throw new Error(data.mensaje);
+                input.classList.add('border-success', 'border-3');
+            } catch (e) {
+                input.classList.add('border-danger', 'border-3');
+                alert('⚠️ El voto NO se guardó: ' + e.message);
+            }
         });
     });
 
