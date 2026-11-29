@@ -80,7 +80,9 @@ routerEventos.get('/:id/presidente-mesa-actual', checkPermiso('computo', 'ver'),
 routerEventos.post('/:id/inyectar-jueces-mc', checkPermiso('computo', 'editar'), eventosController.inyectarJuecesMC);
 
 // VOTACIÓN: el juez accede a su boleta — se mantiene checkRole estático
-routerEventos.get('/:id/votacion', checkRole(['admin', 'juez']), boletaController.verBoleta);
+// Enlace único para los jueces: sin sesión se pide la clave y se vuelve a la boleta.
+const entrarYVolver = (req, res, next) => (res.locals.user ? next() : res.redirect('/login?next=' + encodeURIComponent(req.baseUrl + req.path)));
+routerEventos.get('/:id/votacion', entrarYVolver, checkRole(['admin', 'juez']), boletaController.verBoleta);
 routerEventos.post('/:id/votacion', checkRole(['admin', 'juez']), boletaController.enviarBoleta);
 
 // REPORTE OFICIAL

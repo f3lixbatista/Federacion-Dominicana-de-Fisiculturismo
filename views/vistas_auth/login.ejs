@@ -341,6 +341,12 @@
     return (url && key) ? supabase.createClient(url, key) : null;
   })();
 
+  // Solo se acepta volver a la boleta: un destino libre permitiría usar este enlace para mandar a otro sitio.
+  const _destino = (() => {
+    const next = new URLSearchParams(window.location.search).get('next') || '';
+    return /^\/eventos\/[0-9a-f-]+\/votacion$/.test(next) ? next : '/';
+  })();
+
   if (_supabase) {
     _supabase.auth.onAuthStateChange((event, session) => {
       if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
@@ -348,7 +354,7 @@
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ session })
-        }).then(() => { window.location.href = '/'; });
+        }).then(() => { window.location.href = _destino; });
       }
       if (event === 'SIGNED_OUT') {
         fetch('/clear-session', { method: 'POST' })
