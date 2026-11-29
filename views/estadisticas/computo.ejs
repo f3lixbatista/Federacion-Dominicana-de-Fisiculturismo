@@ -28,7 +28,7 @@
             <label class="fw-bold text-secondary mb-0">FASE DE EVALUACIÓN:</label>
             <select id="selectFase" class="form-select border-success fw-bold" style="width: 260px;" onchange="recargarMesaComputo()">
                 <option value="eliminatoria" <%= faseTrabajo === 'eliminatoria' ? 'selected' : '' %>>Eliminatoria (>15 atletas → Top 15)</option>
-                <option value="semifinal"    <%= faseTrabajo === 'semifinal'    ? 'selected' : '' %>>Semifinal (7-15 atletas → Top 6)</option>
+                <option value="semifinal"    <%= faseTrabajo === 'semifinal'    ? 'selected' : '' %>>Semifinal (8-15 atletas → Top 6)</option>
                 <option value="final_r1"     <%= faseTrabajo === 'final_r1'     ? 'selected' : '' %>>Final — Ronda 1</option>
                 <option value="final_r2"     <%= faseTrabajo === 'final_r2'     ? 'selected' : '' %>>Final — Ronda 2 (acumulada)</option>
                 <option value="absoluto"     <%= faseTrabajo === 'absoluto'     ? 'selected' : '' %>>Absoluto (Overall)</option>
@@ -53,8 +53,9 @@
         <% } %>
     </div>
 
+    <% const soloUno = atletas.length === 1; %>
     <!-- TABLA MAESTRA ESTADÍSTICA (MATRIZ DE VOTOS) -->
-    <div class="card shadow-sm border-0 overflow-hidden mb-4" style="border-radius: 15px;">
+    <div class="card shadow-sm border-0 overflow-hidden mb-4" style="border-radius: 15px;<%= soloUno ? ' display:none;' : '' %>">
         <div class="table-responsive">
             <table class="table table-bordered table-hover align-middle text-center mb-0" id="tablaMatrizVotos">
                 <thead class="table-dark">
@@ -106,8 +107,40 @@
         </div>
     </div>
 
+    <% if (faseTrabajo === 'semifinal') { %>
+        <div class="card border-success shadow-sm mb-4">
+            <div class="card-body">
+                <h5 class="fw-bold mb-2">Finalistas</h5>
+                <% if (finalistas.length) { %>
+                    <p class="mb-2">Marcados: <b><%= finalistas.join(', ') %></b></p>
+                    <a class="btn btn-outline-dark btn-sm fw-bold mb-3" target="_blank"
+                       href="/estadisticas/<%= eventoId %>/boletas-cortar?final=<%= catRelId %>:final_r1&<%= finalistas.map(d => 'd=' + d).join('&') %>">
+                        <i class="fas fa-print me-1"></i>Imprimir boletas de la final
+                    </a>
+                <% } %>
+                <p class="small text-muted mb-2">Al calcular los lugares se marcan solos los 6 primeros; ajusta si hace falta.</p>
+                <div class="d-flex flex-wrap gap-2 mb-3">
+                    <% atletas.forEach(a => { %>
+                        <label class="d-inline-flex align-items-center gap-2 border rounded px-3 py-2 fw-bold fs-5 mb-0">
+                            <input type="checkbox" class="chk-finalista" style="width:20px;height:20px;" value="<%= a.dorsal %>" <%= finalistas.includes(a.dorsal) ? 'checked' : '' %>><span><%= a.dorsal %></span>
+                        </label>
+                    <% }) %>
+                </div>
+                <button type="button" class="btn btn-success fw-bold" onclick="marcarFinalistas()">MARCAR FINALISTAS</button>
+                <a class="btn btn-outline-warning fw-bold text-dark" href="/estadisticas/presidente-mesa/<%= catRelId %>" target="_blank">Top 5 (Presidente de Mesa)</a>
+            </div>
+        </div>
+    <% } %>
+
+    <% if (soloUno) { %>
+        <div class="alert alert-info d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <span><b>Un solo competidor: <%= atletas[0].dorsal %> — <%= atletas[0].nombre %>.</b> No se vota.</span>
+            <button type="button" class="btn btn-dark fw-bold" onclick="declararUnico()">OFICIALIZAR COMO 1° LUGAR</button>
+        </div>
+    <% } %>
+
     <!-- ACCIONES DE TRANSMISIÓN Y CIERRE -->
-    <div class="row g-3 mb-4">
+    <div class="row g-3 mb-4" <% if (soloUno) { %>style="display:none"<% } %>>
         <div class="col-sm-6 col-xl-3">
             <button onclick="ejecutarAlgoritmoEstadistico()" class="btn btn-success btn-lg w-100 h-100 fw-bold py-3 shadow text-wrap">
                 <i class="fas fa-calculator me-2"></i> COMPU-ESTADÍSTICA (CALCULAR LUGARES)
@@ -206,8 +239,39 @@
         });
 
         document.getElementById('btnEnviarMC').disabled = false;
+        const primeros = new Set(resultadosCalculados.filter(r => r.lugar <= 6).map(r => String(r.dorsal).trim()));
+        document.querySelectorAll('.chk-finalista').forEach(c => { c.checked = primeros.has(c.value); });
         document.getElementById('btnOficializar').disabled = false;
         alert("¡Cómputo completado con éxito! Extremos eliminados automáticamente.");
+    }
+
+    async function marcarFinalistas() {
+        const dorsales = [...document.querySelectorAll('.chk-finalista:checked')].map(c => Number(c.value));
+        if (!dorsales.length || dorsales.length > 6) return alert('Marca entre 1 y 6 finalistas.');
+        if (!confirm('¿Pasan a la final los dorsales ' + dorsales.join(', ') + '?')) return;
+        const r = await fetch('/estadisticas/marcar-finalistas', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ eventoCatId: document.getElementById('idCatRel').value, dorsales })
+        });
+        const d = await r.json();
+        alert(d.mensaje);
+        if (d.estado) window.location.href = window.location.pathname + '?fase=semifinal&panel=' + (document.getElementById('selectPanelTrabajo').selectedOptions[0]?.dataset.numero || '');
+    }
+
+    async function declararUnico() {
+        if (!confirm('¿Oficializar al único competidor como 1° lugar?')) return;
+        const r = await fetch('/estadisticas/oficializar-categoria', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                eventoCatId: document.getElementById('idCatRel').value,
+                fase: 'final_r1',
+                resultados: [{ atleta_id: document.querySelector('.fila-atleta-voto').dataset.atletaId, posicion: 1, puntos: 0 }]
+            })
+        });
+        const d = await r.json();
+        alert(d.mensaje);
     }
 
     async function oficializarCategoria() {

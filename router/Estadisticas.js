@@ -3,6 +3,7 @@ const router = express.Router();
 const { checkPermiso } = require('../middlewares/auth');
 const estadisticasController = require('../controllers/estadisticasController');
 const absolutosController = require('../controllers/absolutosController');
+const boletaController = require('../controllers/boletaController');
 
 // 1. VISTA PRINCIPAL DE ESTADÍSTICAS (LISTAR CATEGORÍAS/EVENTOS)
 router.get('/', estadisticasController.listarEstadisticas);
@@ -32,6 +33,9 @@ router.get('/comparacion/:eventoCatId', checkPermiso('computo', 'ver'), estadist
 
 // 14. GUARDAR SELECCIÓN TOP 5 DE UN JUEZ
 router.post('/guardar-top5', checkPermiso('computo', 'crear'), estadisticasController.guardarTop5);
+
+router.post('/llamar-top5', checkPermiso('computo', 'crear'), estadisticasController.llamarTop5);
+router.post('/marcar-finalistas', checkPermiso('computo', 'editar'), estadisticasController.marcarFinalistas);
 
 // 15. ENVIAR CLASIFICADOS AL MC Y BACKSTAGE
 router.post('/enviar-clasificados-mc', checkPermiso('computo', 'editar'), estadisticasController.enviarClasificadosMC);
@@ -63,6 +67,9 @@ router.get('/:idEvento/boleta-absoluto', checkPermiso('computo', 'ver'), absolut
 
 // MESA DE ESTADÍSTICAS — auditoría de votación por categoría/etapa (solo lectura)
 router.get('/:idEvento/mesa-estadisticas', checkPermiso('computo', 'ver'), estadisticasController.verMesaEstadisticas);
+
+// Boletas pequeñas para cortar, 9 por hoja
+router.get('/:idEvento/boletas-cortar', checkPermiso('pesaje', 'ver'), boletaController.verBoletasPapel);
 
 // 9. GENERAR BOLETAS DE VOTACIÓN MASIVAS (PARA IMPRESIÓN FÍSICA)
 router.get('/:idEvento/imprimir-boletas', checkPermiso('pesaje', 'ver'), estadisticasController.imprimirBoletas);

@@ -202,8 +202,7 @@ async function refrescarTop5() {
     const { data } = await _supabase
         .from('pre_seleccion_top5')
         .select('atleta_id')
-        .eq('evento_cat_id', catId)
-        .eq('fase', faseActual);
+        .eq('evento_cat_id', catId);
 
     const conteo = {};
     (data || []).forEach(v => { conteo[v.atleta_id] = (conteo[v.atleta_id] || 0) + 1; });
@@ -227,42 +226,16 @@ async function refrescarTop5() {
 
 // ── Llamar Top 5 al frente ────────────────────────────────────────────────────
 async function llamarTop5AlFrente() {
-    const { data } = await _supabase
-        .from('pre_seleccion_top5')
-        .select('atleta_id')
-        .eq('evento_cat_id', catId)
-        .eq('fase', faseActual);
-
-    const conteo = {};
-    (data || []).forEach(v => { conteo[v.atleta_id] = (conteo[v.atleta_id] || 0) + 1; });
-
-    const top5 = Object.entries(conteo)
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, 5)
-        .map(([atleta_id, votos]) => {
-            const row = document.getElementById('row-' + atleta_id);
-            return {
-                atleta_id,
-                dorsal: row?.cells[1]?.textContent?.trim() || '?',
-                nombre: row?.cells[2]?.textContent?.trim() || '?',
-                votos
-            };
-        });
-
-    if (!top5.length) { alert('No hay votos de comparación aún.'); return; }
-
-    await _supabase.from('eventos').update({
-        resultados_en_vivo: {
-            tipo_alerta: 'top5_comparacion',
-            categoria_nombre: catNombre,
-            fase_competencia: faseActual,
-            atletas: top5,
-            timestamp: Date.now()
-        }
-    }).eq('id', eventoId);
-
-    alert(`Top 5 llamado al escenario:\n${top5.map(a => '#' + a.dorsal + ' ' + a.nombre).join('\n')}`);
+    const r = await fetch('/estadisticas/llamar-top5', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ eventoCatId: catId })
+    });
+    const d = await r.json();
+    alert(d.mensaje);
 }
+// El aviso en vivo no está activado para esta tabla: se consulta cada pocos segundos.
+setInterval(refrescarTop5, 5000);
 
 // ── Rows clasificados ─────────────────────────────────────────────────────────
 function toggleRow(chk) {

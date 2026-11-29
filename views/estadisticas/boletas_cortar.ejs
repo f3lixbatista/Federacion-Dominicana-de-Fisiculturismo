@@ -1,0 +1,125 @@
+<%
+// Según los competidores, para que quede espacio donde escribir: hasta 8 van 9 por hoja (3 x 3),
+// de 9 a 18 van 6 por hoja (3 x 2) y las mayores, 3 por hoja. `filas` = mm disponibles para la tabla.
+const tamanoDe = (n) => n <= 8 ? { porHoja: 9, clase: '', filas: 42 }
+    : n <= 18 ? { porHoja: 6, clase: 'media', filas: 84 }
+    : { porHoja: 3, clase: 'alta', filas: 205 };
+
+// Orden de entrega: #1 silla 1, #1 silla 2…, luego #2. Solo se abre hoja nueva al llenarse o cambiar de tamaño.
+const hojas = [];
+lista.forEach(b => {
+    const t = tamanoDe(b.atletas.length);
+    for (let silla = 1; silla <= copias; silla++) {
+        let hoja = hojas[hojas.length - 1];
+        if (!hoja || hoja.clase !== t.clase || hoja.items.length >= t.porHoja) {
+            hoja = { clase: t.clase, filas: t.filas, porHoja: t.porHoja, items: [] };
+            hojas.push(hoja);
+        }
+        hoja.items.push({ b, silla });
+    }
+});
+%><!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Boletas para cortar — <%= evento.nombre %></title>
+    <style>
+        @page { size: letter portrait; margin: 8mm; }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: Arial, sans-serif; color: #000; background: #fff; }
+        .controles { background: #1a1a2e; color: #fff; padding: 12px 20px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+        .controles h5 { flex: 1; font-size: 13pt; }
+        .controles select, .controles button, .controles a { padding: 6px 14px; border: none; border-radius: 5px; font-weight: bold; text-decoration: none; }
+        .controles button { background: #28a745; color: #fff; cursor: pointer; }
+        .controles a { background: #6c757d; color: #fff; }
+        .pendientes { background: #fff3cd; padding: 12px 20px; border-bottom: 2px solid #c9a227; }
+        .pendientes form { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; padding: 8px 0; border-top: 1px solid #c9a227; }
+        .pendientes label { display: inline-flex; gap: 3px; align-items: center; font-weight: bold; }
+        .pendientes input[type=checkbox] { width: 18px; height: 18px; }
+        .pendientes button { padding: 6px 14px; border: none; border-radius: 5px; font-weight: bold; background: #111; color: #fff; cursor: pointer; }
+        @media print { .controles, .pendientes { display: none !important; } }
+        .hoja { width: 195mm; height: 255mm; margin: 0 auto; display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr);
+                gap: 5mm; overflow: hidden; break-after: page; page-break-after: always; }
+        .hoja.media { grid-template-rows: repeat(2, 1fr); }
+        .hoja.alta { grid-template-rows: 1fr; }
+        .hoja:last-of-type { break-after: auto; page-break-after: auto; }
+        .boleta { border: 1px dashed #777; padding: 2.5mm; display: flex; flex-direction: column; overflow: hidden; }
+        .arriba { display: flex; justify-content: space-between; align-items: baseline; font-weight: bold; font-size: 10pt; border-bottom: 1.5px solid #000; padding-bottom: .5mm; }
+        .evento { font-size: 6.5pt; text-align: center; margin-top: .5mm; }
+        .categoria { font-size: 7.5pt; font-weight: bold; text-align: center; line-height: 1.15; text-transform: uppercase; }
+        .fase { font-size: 8pt; font-weight: bold; text-align: center; margin-bottom: .8mm; }
+        table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+        th, td { border: 1px solid #000; text-align: center; padding: 0; line-height: 1; }
+        th { font-size: 6.5pt; height: 3.5mm; }
+        td.dorsal { font-weight: bold; font-size: 10pt; width: 40%; }
+        .pie { margin-top: auto; font-size: 6.5pt; }
+        .firma { margin-top: 3.5mm; display: flex; gap: 2mm; }
+        .firma div { flex: 1; border-top: 1px solid #000; text-align: center; }
+    </style>
+</head>
+<body>
+<div class="controles">
+    <h5><%= final ? 'Boletas de #' + final.numero + ' ' + final.titulo + ' — ' + final.etiqueta : 'Boletas para cortar — ' + evento.nombre %> (<%= hojas.length %> hoja<%= hojas.length === 1 ? '' : 's' %>)</h5>
+    <% if (final) { %><a href="?copias=<%= copias %>">← Todas las boletas</a><% } %>
+    <label>Sillas:
+        <select onchange="const u = new URL(location.href); u.searchParams.set('copias', this.value); location.href = u;">
+            <% [1, 3, 5, 7, 9].forEach(n => { %><option value="<%= n %>" <%= n === copias ? 'selected' : '' %>><%= n %></option><% }) %>
+        </select>
+    </label>
+    <button type="button" onclick="window.print()">🖨️ Imprimir</button>
+</div>
+
+<% if (!final && listas.length) { %>
+    <div class="pendientes">
+        <p><b>Finales con finalistas ya marcados:</b></p>
+        <% listas.forEach(l => { %>
+            <p><a href="?final=<%= encodeURIComponent(l.id) %>&copias=<%= copias %>&<%= l.atletas.map(a => 'd=' + a.dorsal).join('&') %>"><b>#<%= l.numero %></b> <%= l.titulo %> — <%= l.etiqueta %>: dorsales <%= l.atletas.map(a => a.dorsal).join(', ') %> → ver boletas</a></p>
+        <% }) %>
+    </div>
+<% } %>
+<% if (!final && pendientes.length) { %>
+    <div class="pendientes">
+        <p><b>Por definir (no salen en esta tanda):</b> cuando se sepa quiénes pasaron, marca sus dorsales y genera sus boletas.</p>
+        <% pendientes.forEach(p => { %>
+            <form method="get">
+                <input type="hidden" name="final" value="<%= p.id %>">
+                <input type="hidden" name="copias" value="<%= copias %>">
+                <span style="min-width: 280px;"><b>#<%= p.numero %></b> <%= p.titulo %> — <%= p.etiqueta %> (pasan <%= p.puestos %>)</span>
+                <% p.atletas.forEach(a => { %>
+                    <label><input type="checkbox" name="d" value="<%= a.dorsal %>" <%= p.sugeridos.includes(a.dorsal) ? 'checked' : '' %>><%= a.dorsal %></label>
+                <% }) %>
+                <button type="submit">Generar boletas</button>
+                <% if (p.sugeridos.length) { %><small>Marcados según los votos digitados: verifícalos.</small><% } %>
+            </form>
+        <% }) %>
+    </div>
+<% } %>
+
+<% hojas.forEach(hoja => { %>
+    <section class="hoja <%= hoja.clase %>">
+        <% hoja.items.forEach(({ b, silla }) => {
+            const altoFila = Math.min(7, hoja.filas / b.atletas.length).toFixed(2); %>
+            <div class="boleta">
+                <div class="arriba"><span>#<%= b.numero %></span><span>SILLA <%= silla %></span></div>
+                <div class="evento"><%= evento.nombre %></div>
+                <div class="categoria"><%= b.titulo %></div>
+                <div class="fase"><%= b.etiqueta %></div>
+                <table>
+                    <thead><tr><th>DORSAL</th><th>PUESTO</th></tr></thead>
+                    <tbody>
+                        <% b.atletas.forEach(a => { %>
+                            <tr style="height: <%= altoFila %>mm;"><td class="dorsal"><%= a.dorsal %></td><td></td></tr>
+                        <% }) %>
+                    </tbody>
+                </table>
+                <div class="pie">
+                    Puestos del 1 al <%= b.puestos %>.
+                    <div class="firma"><div>Juez</div><div>Firma</div></div>
+                </div>
+            </div>
+        <% }) %>
+    </section>
+<% }) %>
+</body>
+</html>

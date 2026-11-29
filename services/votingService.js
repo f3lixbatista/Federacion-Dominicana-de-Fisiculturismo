@@ -84,7 +84,7 @@ const calcularRankingEquipos = (participaciones) => {
  */
 const resolverFaseAutomatica = (totalAtletas) => {
     if (totalAtletas > 15) return 'eliminatoria';
-    if (totalAtletas >= 7) return 'semifinal';
+    if (totalAtletas >= 8) return 'semifinal';
     return 'final_r1';
 };
 

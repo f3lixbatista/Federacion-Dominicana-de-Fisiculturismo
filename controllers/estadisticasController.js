@@ -118,11 +118,13 @@ const verMesaComputo = async (req, res) => {
 
         const { data: filas } = await supabaseAdmin
             .from('competidores')
-            .select('atleta_id, numero_atleta, puntos_totales, atletas(nombre)')
+            .select('atleta_id, numero_atleta, puntos_totales, clasificado_fase, atletas(nombre)')
             .eq('evento_cat_id', eventoCatId)
             .eq('estatus_pesaje', 'aprobado')
             .order('numero_atleta', { ascending: true });
-        const atletas = unirPorDorsal(filas);
+        const todos = unirPorDorsal(filas);
+        // Hay finalistas marcados cuando alguien de la categoría quedó fuera.
+        const finalistas = todos.some(a => a.clasificado_fase === false) ? todos.filter(a => a.clasificado_fase !== false) : [];
 
         const { data: categorias, error: errCats } = await supabaseAdmin
             .from('eventos_categorias')
@@ -135,8 +137,9 @@ const verMesaComputo = async (req, res) => {
         // Lógica Automática de Fase (Si no se fuerza por URL)
         let faseTrabajo = fase;
         if (fase === 'auto') {
-            faseTrabajo = votingService.resolverFaseAutomatica((atletas || []).length);
+            faseTrabajo = finalistas.length ? 'final_r1' : votingService.resolverFaseAutomatica(todos.length);
         }
+        const atletas = faseTrabajo.startsWith('final') && finalistas.length ? finalistas : todos;
 
         const { data: votosEmitidos } = await supabaseAdmin
             .from('votaciones_jueces')
@@ -164,6 +167,7 @@ const verMesaComputo = async (req, res) => {
             paneles,
             panelActivo: panel,
             votosFuera: votosFueraDelPanel(panel, votosEmitidos || []),
+            finalistas: finalistas.map(a => a.numero_atleta),
             atletas: (atletas || []).map(a => ({ id: a.atleta_id, dorsal: a.numero_atleta, nombre: a.atletas?.nombre || '—', puntos_r1: a.puntos_totales || 0 })),
             mapaVotos,
             faseTrabajo,
@@ -427,7 +431,7 @@ const imprimirBoletas = async (req, res) => {
         const { data: evento, error: errEv } = await supabaseAdmin
             .from('eventos').select('nombre').eq('id', idEvento).single();
         if (errEv) throw errEv;
-        res.render('estadisticas/print_boletas', { categorias: categorias.filter(c => c.competidores.length).map(c => ({ ...c, competidores: unirPorDorsal(c.competidores) })), evento });
+        res.render('estadisticas/print_boletas', { categorias: categorias.map(c => ({ ...c, competidores: unirPorDorsal(c.competidores) })).filter(c => c.competidores.length > 1), evento });
     } catch (e) {
         res.redirect('/eventos');
     }
@@ -459,8 +463,7 @@ const verPresidenteMesa = async (req, res) => {
         const { data: preSeleccion } = await supabaseAdmin
             .from('pre_seleccion_top5')
             .select('atleta_id, juez_id, profiles(nombre)')
-            .eq('evento_cat_id', eventoCatId)
-            .eq('fase', faseActual);
+            .eq('evento_cat_id', eventoCatId);
 
         // Conteo de votos por atleta
         const consenso = {};
@@ -529,8 +532,7 @@ const verComparacionJuez = async (req, res) => {
             .from('pre_seleccion_top5')
             .select('atleta_id')
             .eq('evento_cat_id', eventoCatId)
-            .eq('juez_id', juezId)
-            .eq('fase', faseActual);
+            .eq('juez_id', juezId);
 
         const misSeleccionados = (miSeleccion || []).map(v => v.atleta_id);
 
@@ -553,34 +555,88 @@ const verComparacionJuez = async (req, res) => {
 
 // Guardar la selección Top 5 de un juez
 const guardarTop5 = async (req, res) => {
-    const { eventoCatId, atletaIds, fase } = req.body;
+    const { eventoCatId, atletaIds } = req.body;
     const juezId = res.locals.user?.id;
     if (!juezId) return res.status(401).json({ ok: false, mensaje: 'No autenticado' });
     if (!Array.isArray(atletaIds) || atletaIds.length > 5)
         return res.status(400).json({ ok: false, mensaje: 'Máximo 5 atletas permitidos' });
 
     try {
-        await supabaseAdmin
+        const borrado = await supabaseAdmin
             .from('pre_seleccion_top5')
             .delete()
             .eq('evento_cat_id', eventoCatId)
-            .eq('juez_id', juezId)
-            .eq('fase', fase || 'semifinal');
+            .eq('juez_id', juezId);
+        if (borrado.error) throw borrado.error;
 
         if (atletaIds.length > 0) {
             const { error } = await supabaseAdmin.from('pre_seleccion_top5').insert(
-                atletaIds.map(atleta_id => ({
-                    evento_cat_id: eventoCatId,
-                    juez_id: juezId,
-                    atleta_id,
-                    fase: fase || 'semifinal'
-                }))
+                atletaIds.map(atleta_id => ({ evento_cat_id: eventoCatId, juez_id: juezId, atleta_id }))
             );
             if (error) throw error;
         }
         res.json({ ok: true, guardados: atletaIds.length });
     } catch (e) {
         res.status(500).json({ ok: false, mensaje: e.message });
+    }
+};
+
+// Marca quiénes pasan de la semifinal a la final (por dorsal: en parejas pasan los dos).
+const marcarFinalistas = async (req, res) => {
+    const { eventoCatId } = req.body;
+    const dorsales = [...new Set([].concat(req.body.dorsales || []).map(Number))];
+    try {
+        const { data: filas, error } = await supabaseAdmin
+            .from('competidores').select('id, id_evento, numero_atleta')
+            .eq('evento_cat_id', eventoCatId).eq('estatus_pesaje', 'aprobado');
+        if (error) throw error;
+        const existentes = new Set(filas.map(f => f.numero_atleta));
+        if (!dorsales.length || dorsales.length > 6 || dorsales.some(d => !existentes.has(d))) {
+            return res.status(400).json({ estado: false, mensaje: 'Marca entre 1 y 6 dorsales de esta categoría.' });
+        }
+        const pasan = filas.filter(f => dorsales.includes(f.numero_atleta)).map(f => f.id);
+        const fuera = filas.filter(f => !dorsales.includes(f.numero_atleta)).map(f => f.id);
+        for (const [ids, valor] of [[pasan, true], [fuera, false]]) {
+            if (!ids.length) continue;
+            const r = await supabaseAdmin.from('competidores').update({ clasificado_fase: valor }).in('id', ids);
+            if (r.error) throw r.error;
+        }
+        res.json({ estado: true, mensaje: 'Finalistas marcados: ' + dorsales.sort((a, b) => a - b).join(', ') });
+    } catch (error) {
+        console.error('Error marcando finalistas:', error.message);
+        res.status(500).json({ estado: false, mensaje: error.message });
+    }
+};
+
+// Llama a tarima a los elegidos en el Top 5 (el navegador no tiene permiso para escribir en eventos).
+const llamarTop5 = async (req, res) => {
+    const { eventoCatId } = req.body;
+    try {
+        const [cat, votos, filas] = await Promise.all([
+            supabaseAdmin.from('eventos_categorias').select('evento_id, categorias(nombre)').eq('id', eventoCatId).single(),
+            supabaseAdmin.from('pre_seleccion_top5').select('atleta_id').eq('evento_cat_id', eventoCatId),
+            supabaseAdmin.from('competidores').select('atleta_id, numero_atleta, atletas(nombre)').eq('evento_cat_id', eventoCatId)
+        ]);
+        const error = cat.error || votos.error || filas.error;
+        if (error) throw error;
+        const conteo = {};
+        votos.data.forEach(v => { conteo[v.atleta_id] = (conteo[v.atleta_id] || 0) + 1; });
+        const top5 = filas.data
+            .filter(f => conteo[f.atleta_id])
+            .sort((a, b) => conteo[b.atleta_id] - conteo[a.atleta_id] || a.numero_atleta - b.numero_atleta)
+            .slice(0, 5)
+            .sort((a, b) => a.numero_atleta - b.numero_atleta)
+            .map(f => ({ atleta_id: f.atleta_id, dorsal: f.numero_atleta, nombre: f.atletas?.nombre, votos: conteo[f.atleta_id] }));
+        if (!top5.length) return res.status(400).json({ estado: false, mensaje: 'No hay votos de comparación aún.' });
+
+        const r = await supabaseAdmin.from('eventos').update({
+            resultados_en_vivo: { tipo_alerta: 'top5_comparacion', categoria_nombre: cat.data.categorias?.nombre, atletas: top5, timestamp: Date.now() }
+        }).eq('id', cat.data.evento_id);
+        if (r.error) throw r.error;
+        res.json({ estado: true, mensaje: 'Top 5 llamado a tarima: ' + top5.map(a => '#' + a.dorsal).join(', ') });
+    } catch (error) {
+        console.error('Error llamando Top 5:', error.message);
+        res.status(500).json({ estado: false, mensaje: error.message });
     }
 };
 
@@ -858,6 +914,8 @@ module.exports = {
     verPresidenteMesa,
     verComparacionJuez,
     guardarTop5,
+    marcarFinalistas,
+    llamarTop5,
     enviarClasificadosMC,
     agregarColaResultados,
     enviarColaResultados,

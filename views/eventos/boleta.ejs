@@ -26,6 +26,12 @@
         <h5 class="fw-bold text-center mb-1"><%= actual.titulo %></h5>
         <div class="text-center mb-3"><span class="badge bg-warning text-dark fs-6"><%= actual.etiqueta %></span></div>
 
+        <% if (actual.fase === 'semifinal') { %>
+            <a class="btn btn-warning fw-bold w-100 mb-3" href="/estadisticas/comparacion/<%= actual.id.split(':')[0] %>">
+                <i class="fas fa-star me-1"></i>Marcar mi Top 5 para comparación
+            </a>
+        <% } %>
+
         <% if (actual.enviada) { %>
             <div class="alert alert-success fw-bold">Boleta ya enviada. Si hay un error, avisa al estadístico.</div>
         <% } else { %>
