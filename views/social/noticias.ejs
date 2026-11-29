@@ -144,7 +144,7 @@
                                 </div>
                                 <div class="card-footer bg-white border-0 pb-4 px-4">
                                     <button class="btn btn-danger btn-sm fw-bold w-100"
-                                            onclick="abrirNoticia('<%= encodeURIComponent(noticia.titulo) %>', '<%= encodeURIComponent(noticia.contenido) %>', '<%= noticia.imagen_url || '' %>', '<%= noticia.fecha_creacion || '' %>')">
+                                            onclick="abrirNoticia('<%= encodeURIComponent(noticia.titulo).replace(/'/g, '%27') %>', '<%= encodeURIComponent(noticia.contenido).replace(/'/g, '%27') %>', '<%= noticia.imagen_url || '' %>', '<%= noticia.fecha_creacion || '' %>')">
                                         <i class="fas fa-book-open me-1"></i> Leer completo
                                     </button>
                                 </div>
@@ -182,7 +182,7 @@
                             </div>
                             <div class="card-footer bg-white border-0 pb-4 px-4">
                                 <button class="btn btn-outline-primary btn-sm fw-bold w-100"
-                                        onclick="abrirNoticia('<%= encodeURIComponent(noticia.titulo) %>', '<%= encodeURIComponent(noticia.contenido) %>', '<%= noticia.imagen_url || '' %>', '<%= noticia.fecha_creacion || '' %>')">
+                                        onclick="abrirNoticia('<%= encodeURIComponent(noticia.titulo).replace(/'/g, '%27') %>', '<%= encodeURIComponent(noticia.contenido).replace(/'/g, '%27') %>', '<%= noticia.imagen_url || '' %>', '<%= noticia.fecha_creacion || '' %>')">
                                     <i class="fas fa-book-open me-1"></i> Leer más
                                 </button>
                             </div>
@@ -214,6 +214,7 @@
                 <p class="text-muted small mb-2" id="modalNoticiaFecha"></p>
                 <h3 class="fw-bold text-dark mb-4" id="modalNoticiaTitulo"></h3>
                 <div id="modalNoticiaContenido" class="text-dark lh-lg" style="white-space:pre-wrap;"></div>
+                <a id="modalNoticiaEnlace" class="btn btn-danger fw-bold mt-3" style="display:none;"><i class="fas fa-trophy me-1"></i> Ver listado completo</a>
             </div>
             <div class="modal-footer border-0">
                 <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cerrar</button>
@@ -225,7 +226,12 @@
 <script>
     function abrirNoticia(titulo, contenido, imgUrl, fecha) {
         document.getElementById('modalNoticiaTitulo').textContent  = decodeURIComponent(titulo);
-        document.getElementById('modalNoticiaContenido').textContent = decodeURIComponent(contenido);
+        const texto = decodeURIComponent(contenido);
+        document.getElementById('modalNoticiaContenido').textContent = texto;
+        const enlace = document.getElementById('modalNoticiaEnlace');
+        const ruta = (texto.match(/\/eventos\/[0-9a-f-]{36}\/resultados(?!\S)/) || [])[0];
+        if (ruta) enlace.href = ruta;
+        enlace.style.display = ruta ? 'inline-block' : 'none';
         const imgEl = document.getElementById('modalNoticiaImg');
         if (imgUrl) { imgEl.src = imgUrl; imgEl.style.display = ''; }
         else imgEl.style.display = 'none';

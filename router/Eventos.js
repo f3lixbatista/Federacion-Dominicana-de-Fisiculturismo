@@ -7,6 +7,7 @@ const programaController = require('../controllers/programaController');
 const boletaController = require('../controllers/boletaController');
 const panelesController = require('../controllers/panelesController');
 const atletasController = require('../controllers/atletasController');
+const inscripcionController = require('../controllers/inscripcionController');
 const multer = require('multer');
 const upload = multer({ storage: multer.memoryStorage() });
 const { cacheMiddleware } = require('../services/cache');
@@ -21,6 +22,7 @@ routerEventos.get('/', (req, res) => {
 
 // HISTÓRICO — cache 30 min (solo añade datos al cerrar eventos)
 routerEventos.get('/historico', cacheMiddleware(1800), eventosController.verHistorico);
+routerEventos.get('/:id/resultados', inscripcionController.resultadosCompletos);
 routerEventos.get('/:id/resultados-publicos', eventosController.verResultadosPublicos);
 routerEventos.get('/:id/resultados-publicos/exportar.xlsx', eventosController.exportarResultadosExcel);
 

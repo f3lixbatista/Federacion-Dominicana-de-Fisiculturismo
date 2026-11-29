@@ -3,10 +3,11 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title><%= tipo === 'posiciones' ? 'Resultado Oficial' : 'Listado Oficial de Atletas' %> — <%= evento.nombre %></title>
+    <title><%= tipo !== 'atletas' ? 'Resultado Oficial' : 'Listado Oficial de Atletas' %> — <%= evento.nombre %></title>
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; }
-        body { font-family: Arial, sans-serif; font-size: 10pt; color: #111; background: #fff; }
+        body { font-family: Arial, sans-serif; font-size: 10pt; color: #111; background: #fff;
+               -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 
         /* ── Controles (no se imprimen) ── */
         .controles {
@@ -43,7 +44,8 @@
         .titulo-listado p  { font-size: 9.5pt; margin: 4px 0 0; color: #ccc; }
 
         /* ── Bloque por categoría ── */
-        .categoria-bloque { margin-bottom: 16px; break-inside: avoid; page-break-inside: avoid; }
+        .categoria-bloque, .absoluto-bloque { margin-bottom: 16px; break-inside: avoid; page-break-inside: avoid; }
+        .tabla-atletas tbody tr.es-campeon { background: #fff3cd; font-weight: bold; }
         .categoria-header {
             display: flex; align-items: center; gap: 10px;
             background: #c00; color: #fff; padding: 5px 10px; font-weight: bold; font-size: 10.5pt;
@@ -65,6 +67,12 @@
         /* ── Total de la categoría ── */
         .cat-total { text-align: right; font-size: 9pt; color: #555; padding: 3px 8px; border-bottom: 2px solid #111; margin-bottom: 4px; }
 
+        @media screen and (max-width: 600px) {
+            .documento { padding: 8px 6px; }
+            .tabla-atletas { font-size: 8.5pt; }
+            .tabla-atletas th, .tabla-atletas td { padding: 4px 3px; }
+        }
+
         /* ── Pie ── */
         .pie { text-align: center; font-size: 8pt; color: #888; margin-top: 18px; border-top: 1px solid #ddd; padding-top: 6px; }
     </style>
@@ -74,8 +82,8 @@
 <!-- ── CONTROLES (NO se imprimen) ──────────────────────────── -->
 <div class="controles">
     <h5>
-        <% if (tipo === 'posiciones') { %>
-            🏆 Resultado Oficial de Posiciones — <%= evento.nombre %>
+        <% if (tipo !== 'atletas') { %>
+            🏆 <%= tipo === 'completo' ? 'Resultado Oficial Completo' : 'Resultado Oficial de Posiciones' %> — <%= evento.nombre %>
         <% } else { %>
             📋 Listado Oficial de Atletas — <%= evento.nombre %>
         <% } %>
@@ -87,7 +95,7 @@
             📢 Publicar en Noticias & Muro
         </button>
     <% } %>
-    <button class="btn-cerrar" onclick="window.close()">✕ Cerrar</button>
+    <button class="btn-cerrar" onclick="window.close(); history.back()">✕ Cerrar</button>
 </div>
 
 <!-- ── DOCUMENTO ─────────────────────────────────────────────── -->
@@ -109,13 +117,13 @@
     <!-- Título del listado -->
     <div class="titulo-listado">
         <h4>
-            <% if (tipo === 'posiciones') { %>
+            <% if (tipo !== 'atletas') { %>
                 Resultado Final por Categoría
             <% } else { %>
                 Atletas Inscritos por Categorías
             <% } %>
         </h4>
-        <p>Total de participantes: <%= totalAtletas %></p>
+        <p><%= tipo === 'completo' ? 'Total de inscripciones' : 'Total de participantes' %>: <%= totalAtletas %></p>
     </div>
 
     <!-- ── CATEGORÍAS ── -->
@@ -133,7 +141,7 @@
                     <th>Ciudad</th>
                     <th>Team</th>
                     <th>
-                        <% if (tipo === 'posiciones') { %>
+                        <% if (tipo !== 'atletas') { %>
                             Posición
                         <% } else { %>
                             <%= cat.columna_param %>
@@ -148,8 +156,8 @@
                     <td style="font-weight:bold;"><%= a.nombre %></td>
                     <td><%= a.ciudad || '—' %></td>
                     <td><%= a.team || 'Independiente' %></td>
-                    <td class="<%= tipo === 'posiciones' ? 'col-pos' : '' %> <%= tipo === 'posiciones' && a.posicion == 1 ? 'col-pos-1' : (a.posicion == 2 ? 'col-pos-2' : (a.posicion == 3 ? 'col-pos-3' : '')) %>">
-                        <% if (tipo === 'posiciones') { %>
+                    <td class="<%= tipo !== 'atletas' ? 'col-pos' : '' %> <%= tipo !== 'atletas' && a.posicion == 1 ? 'col-pos-1' : (a.posicion == 2 ? 'col-pos-2' : (a.posicion == 3 ? 'col-pos-3' : '')) %>">
+                        <% if (tipo !== 'atletas') { %>
                             <%= a.posicion ? a.posicion + '°' : '—' %>
                         <% } else { %>
                             <%= a.param || '—' %>
@@ -163,6 +171,42 @@
     </div>
     <% }) %>
 
+    <!-- ── ABSOLUTOS ── -->
+    <% if (absolutos.length) { %>
+        <div class="titulo-listado" style="break-after: avoid; page-break-after: avoid;">
+            <h4>Campeones Absolutos</h4>
+        </div>
+        <% absolutos.forEach(grupo => { %>
+        <div class="absoluto-bloque">
+            <div class="categoria-header">
+                <span class="categoria-nombre"><%= grupo.nombre.toUpperCase() %></span>
+            </div>
+            <table class="tabla-atletas">
+                <thead>
+                    <tr>
+                        <th class="col-num">No.</th>
+                        <th>Nombre y Apellido</th>
+                        <th>Categoría que ganó</th>
+                        <th>Team</th>
+                        <th>Resultado</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <% grupo.atletas.forEach(a => { %>
+                    <tr class="<%= a.campeon ? 'es-campeon' : '' %>">
+                        <td class="col-num"><%= a.dorsal %></td>
+                        <td style="font-weight:bold;"><%= a.nombre %></td>
+                        <td><%= a.categoria %></td>
+                        <td><%= a.team %></td>
+                        <td><%= a.campeon ? 'CAMPEÓN ABSOLUTO' : '—' %></td>
+                    </tr>
+                    <% }) %>
+                </tbody>
+            </table>
+        </div>
+        <% }) %>
+    <% } %>
+
     <div class="pie">
         Federación Dominicana de Fisiculturismo y Fitness (FDFF) — Documento oficial &nbsp;|&nbsp;
         Generado el <%= new Date().toLocaleDateString('es-DO', {year:'numeric',month:'long',day:'numeric'}) %>
@@ -173,7 +217,7 @@
 <script>
 function exportarExcel() {
     if (typeof XLSX === 'undefined') return alert('No se pudo cargar el generador de Excel. Revisa la conexión y recarga la página.');
-    const filas = [['#', 'Categoría', 'No.', 'Nombre y Apellido', 'Ciudad', 'Team', '<%= tipo === 'posiciones' ? 'Posición' : 'Peso / Talla / Edad' %>']];
+    const filas = [['#', 'Categoría', 'No.', 'Nombre y Apellido', 'Ciudad', 'Team', '<%= tipo !== 'atletas' ? 'Posición' : 'Peso / Talla / Edad' %>']];
     document.querySelectorAll('.categoria-bloque').forEach((bloque, i) => {
         const categoria = bloque.querySelector('.categoria-nombre').textContent.trim();
         bloque.querySelectorAll('tbody tr').forEach(tr => {
@@ -186,6 +230,16 @@ function exportarExcel() {
     hoja['!autofilter'] = { ref: hoja['!ref'] };
     const libro = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(libro, hoja, 'Listado');
+    const campeones = [['Absoluto', 'No.', 'Nombre y Apellido', 'Categoría que ganó', 'Team', 'Resultado']];
+    document.querySelectorAll('.absoluto-bloque').forEach(bloque => {
+        const absoluto = bloque.querySelector('.categoria-nombre').textContent.trim();
+        bloque.querySelectorAll('tbody tr').forEach(tr => campeones.push([absoluto, ...[...tr.cells].map(td => td.textContent.trim())]));
+    });
+    if (campeones.length > 1) {
+        const hojaAbsolutos = XLSX.utils.aoa_to_sheet(campeones);
+        hojaAbsolutos['!cols'] = [40, 6, 36, 48, 28, 20].map(wch => ({ wch }));
+        XLSX.utils.book_append_sheet(libro, hojaAbsolutos, 'Absolutos');
+    }
     XLSX.writeFile(libro, '<%= ('listado_' + tipo + '_' + evento.nombre).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/gi, '_').toLowerCase() %>.xlsx');
 }
 

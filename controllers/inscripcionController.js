@@ -1,5 +1,6 @@
 const { supabase, supabaseAdmin } = require('../config/supabase');
 const { tienePermiso } = require('../services/permisosService');
+const { agruparAbsolutos } = require('./absolutosController');
 
 const inscripcionPage = async (req, res) => {
     try {
@@ -950,7 +951,7 @@ const _buildListado = async (eventoId, tipo) => {
         supabaseAdmin.from('eventos').select('id, nombre, lugar, fecha_inicio').eq('id', eventoId).single(),
         supabaseAdmin.from('competidores')
             .select(`
-                numero_atleta, monto_total, posicion_final,
+                evento_cat_id, numero_atleta, monto_total, posicion_final, es_ganador_absoluto,
                 atletas(nombre, municipio, preparador, peso, estatura, fecha_nacimiento),
                 eventos_categorias!inner(
                     id,
@@ -1004,8 +1005,8 @@ const _buildListado = async (eventoId, tipo) => {
         catMap.get(catId).columna_param = columna_param;
     });
 
-    // Si es posiciones, ordenar por posicion_final dentro de cada categoría
-    if (tipo === 'posiciones') {
+    // Con resultados, ordenar por posicion_final dentro de cada categoría
+    if (tipo !== 'atletas') {
         catMap.forEach(cat => {
             cat.atletas.sort((a, b) => (a.posicion || 999) - (b.posicion || 999));
         });
@@ -1013,7 +1014,24 @@ const _buildListado = async (eventoId, tipo) => {
 
     const categorias = [...catMap.values()];
     const totalAtletas = categorias.reduce((s, c) => s + c.atletas.length, 0);
-    return { evento, categorias, totalAtletas };
+    const absolutos = tipo === 'completo' ? _absolutosDelListado(comps || []) : [];
+    return { evento, categorias, totalAtletas, absolutos };
+};
+
+const _absolutosDelListado = (comps) => {
+    const categorias = [...new Map(comps.map(c => [c.eventos_categorias.id, c.eventos_categorias])).values()];
+    return agruparAbsolutos(categorias, comps).filter(g => g.disputable).map(g => ({
+        nombre: `Absoluto ${g.disciplina} (${g.modalidad})`,
+        atletas: g.campeones
+            .map(c => ({
+                dorsal: c.numero_atleta,
+                nombre: c.atletas?.nombre || '—',
+                categoria: c.eventos_categorias.categorias.nombre,
+                team: c.atletas?.preparador || 'Independiente',
+                campeon: !!c.es_ganador_absoluto
+            }))
+            .sort((a, b) => Number(b.campeon) - Number(a.campeon))
+    }));
 };
 
 const listadoAtletas = async (req, res) => {
@@ -1022,7 +1040,7 @@ const listadoAtletas = async (req, res) => {
     try {
         const { evento, categorias, totalAtletas } = await _buildListado(eventoId, 'atletas');
         res.render('eventos/listado_oficial', {
-            tipo: 'atletas', evento, categorias, totalAtletas, puedePublicar: true
+            tipo: 'atletas', evento, categorias, totalAtletas, absolutos: [], puedePublicar: true
         });
     } catch (err) {
         console.error('Error listado atletas:', err.message);
@@ -1036,7 +1054,7 @@ const listadoPosiciones = async (req, res) => {
     try {
         const { evento, categorias, totalAtletas } = await _buildListado(eventoId, 'posiciones');
         res.render('eventos/listado_oficial', {
-            tipo: 'posiciones', evento, categorias, totalAtletas, puedePublicar: true
+            tipo: 'posiciones', evento, categorias, totalAtletas, absolutos: [], puedePublicar: true
         });
     } catch (err) {
         console.error('Error listado posiciones:', err.message);
@@ -1044,11 +1062,86 @@ const listadoPosiciones = async (req, res) => {
     }
 };
 
+const MARCA_RESULTADOS = '🏆 Resultados Oficiales';
+
+// La publicación del Muro es la que marca que los resultados ya son visibles para todos.
+const resultadosPublicados = async (eventoId) => {
+    const { data, error } = await supabaseAdmin.from('publicaciones_muro')
+        .select('id')
+        .eq('evento_id', eventoId)
+        .like('descripcion', `${MARCA_RESULTADOS}%`)
+        .limit(1);
+    if (error) throw error;
+    return data.length > 0;
+};
+
+// Un solo documento con las posiciones por categoría y los campeones absolutos.
+const resultadosCompletos = async (req, res) => {
+    try {
+        const publicado = await resultadosPublicados(req.params.id);
+        const rol = res.locals.user?.role;
+        if (!publicado && !['admin', 'estadistico', 'ejecutivo'].includes(rol)) {
+            return res.status(404).send('Los resultados de este evento todavía no están publicados.');
+        }
+        const { evento, categorias, totalAtletas, absolutos } = await _buildListado(req.params.id, 'completo');
+        res.render('eventos/listado_oficial', {
+            tipo: 'completo', evento, categorias, totalAtletas, absolutos,
+            puedePublicar: !publicado && !!rol && tienePermiso(rol, 'noticias', 'crear')
+        });
+    } catch (err) {
+        console.error('Error resultados completos:', err.message);
+        res.status(500).send('No se pudieron cargar los resultados.');
+    }
+};
+
+// Noticia en texto plano (la vista no interpreta HTML) y publicación en el Muro.
+const _publicarResultados = async (eventoId, autorId) => {
+    if (await resultadosPublicados(eventoId)) return 'Estos resultados ya están publicados.';
+    const [{ absolutos }, { data: evento, error }] = await Promise.all([
+        _buildListado(eventoId, 'completo'),
+        supabaseAdmin.from('eventos').select('nombre, url_afiche_evento').eq('id', eventoId).single()
+    ]);
+    if (error) throw error;
+
+    const campeones = absolutos.flatMap(g => g.atletas
+        .filter(a => a.campeon)
+        .map(a => `• ${g.nombre.replace('Absoluto ', '')}: ${a.nombre} (#${a.dorsal})`));
+    const contenido = [
+        `Ya están disponibles los resultados oficiales de ${evento.nombre}.`,
+        ...(campeones.length ? ['', 'CAMPEONES ABSOLUTOS', ...campeones] : []),
+        '', `Listado completo: https://fdffrd.com/eventos/${eventoId}/resultados`
+    ].join('\n');
+
+    const noticia = await supabaseAdmin.from('noticias').insert({
+        titulo: `Resultados Oficiales — ${evento.nombre}`,
+        contenido,
+        imagen_url: evento.url_afiche_evento || null,
+        es_destacada: true,
+        autor_id: autorId
+    });
+    if (noticia.error) throw noticia.error;
+
+    const muro = await supabaseAdmin.from('publicaciones_muro').insert({
+        evento_id: eventoId,
+        descripcion: `${MARCA_RESULTADOS}: ${evento.nombre}. Posiciones de todas las categorías y campeones absolutos.`,
+        foto_url: evento.url_afiche_evento || '/img/fdff3.jpg',
+        tipo_contenido: 'noticia',
+        fecha_publicacion: new Date().toISOString()
+    });
+    if (muro.error) throw muro.error;
+    return null;
+};
+
 const publicarListado = async (req, res) => {
     const { evento_id, tipo } = req.body;
     if (!evento_id || !tipo) return res.status(400).json({ ok: false, error: 'Faltan parámetros' });
 
     try {
+        if (tipo === 'completo') {
+            const problema = await _publicarResultados(evento_id, res.locals.user.id);
+            return problema ? res.status(409).json({ ok: false, error: problema }) : res.json({ ok: true });
+        }
+
         const { evento, categorias, totalAtletas } = await _buildListado(evento_id, tipo);
 
         const esPos = tipo === 'posiciones';
@@ -1129,5 +1222,7 @@ module.exports = {
     descargoAtleta,
     listadoAtletas,
     listadoPosiciones,
+    resultadosCompletos,
+    resultadosPublicados,
     publicarListado
 };

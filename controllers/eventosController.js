@@ -1,4 +1,5 @@
 const { supabase, supabaseAdmin } = require('../config/supabase');
+const { resultadosPublicados } = require('./inscripcionController');
 const QRCode = require('qrcode');
 const webpush = require('web-push'); // Import web-push
 const { z } = require('zod');
@@ -667,7 +668,8 @@ const verDashboardEvento = async (req, res) => {
                 });
             }
         }
-        res.render('eventos/dashboard', { evento, listadoPublico });
+        const publicados = await resultadosPublicados(id).catch(() => false);
+        res.render('eventos/dashboard', { evento, listadoPublico, resultadosPublicados: publicados });
     } catch (error) {
         res.redirect('/eventos');
     }
