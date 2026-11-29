@@ -19,6 +19,7 @@
             cursor: pointer; font-weight: bold; text-decoration: none; display: inline-block;
         }
         .btn-imprimir { background: #28a745; color: #fff; }
+        .btn-excel    { background: #1d6f42; color: #fff; }
         .btn-publicar { background: #ffc107; color: #000; }
         .btn-cerrar   { background: #6c757d; color: #fff; }
         @media print { .controles { display: none !important; } }
@@ -42,7 +43,7 @@
         .titulo-listado p  { font-size: 9.5pt; margin: 4px 0 0; color: #ccc; }
 
         /* ── Bloque por categoría ── */
-        .categoria-bloque { margin-bottom: 16px; }
+        .categoria-bloque { margin-bottom: 16px; break-inside: avoid; page-break-inside: avoid; }
         .categoria-header {
             display: flex; align-items: center; gap: 10px;
             background: #c00; color: #fff; padding: 5px 10px; font-weight: bold; font-size: 10.5pt;
@@ -80,6 +81,7 @@
         <% } %>
     </h5>
     <button class="btn-imprimir" onclick="window.print()">🖨️ Imprimir</button>
+    <button class="btn-excel" onclick="exportarExcel()">📊 Exportar a Excel</button>
     <% if (puedePublicar) { %>
         <button class="btn-publicar" onclick="publicarListado()">
             📢 Publicar en Noticias & Muro
@@ -121,7 +123,7 @@
     <div class="categoria-bloque">
         <div class="categoria-header">
             <span class="categoria-num"><%= idx + 1 %></span>
-            <%= cat.nombre.toUpperCase() %>
+            <span class="categoria-nombre"><%= cat.nombre.toUpperCase() %></span>
         </div>
         <table class="tabla-atletas">
             <thead>
@@ -167,7 +169,26 @@
     </div>
 </div>
 
+<script src="https://unpkg.com/xlsx@0.16.9/dist/xlsx.full.min.js"></script>
 <script>
+function exportarExcel() {
+    if (typeof XLSX === 'undefined') return alert('No se pudo cargar el generador de Excel. Revisa la conexión y recarga la página.');
+    const filas = [['#', 'Categoría', 'No.', 'Nombre y Apellido', 'Ciudad', 'Team', '<%= tipo === 'posiciones' ? 'Posición' : 'Peso / Talla / Edad' %>']];
+    document.querySelectorAll('.categoria-bloque').forEach((bloque, i) => {
+        const categoria = bloque.querySelector('.categoria-nombre').textContent.trim();
+        bloque.querySelectorAll('tbody tr').forEach(tr => {
+            const [numero, ...resto] = [...tr.cells].map(td => td.textContent.trim());
+            filas.push([i + 1, categoria, Number(numero) || numero, ...resto]);
+        });
+    });
+    const hoja = XLSX.utils.aoa_to_sheet(filas);
+    hoja['!cols'] = [5, 48, 6, 36, 22, 28, 22].map(wch => ({ wch }));
+    hoja['!autofilter'] = { ref: hoja['!ref'] };
+    const libro = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(libro, hoja, 'Listado');
+    XLSX.writeFile(libro, '<%= ('listado_' + tipo + '_' + evento.nombre).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/gi, '_').toLowerCase() %>.xlsx');
+}
+
 async function publicarListado() {
     if (!confirm('¿Publicar este listado en Noticias, Muro Social y el evento correspondiente?')) return;
     const btn = document.querySelector('.btn-publicar');
