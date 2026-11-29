@@ -1,120 +1,112 @@
 <%- include("../template/cabecera", {tituloWeb: "Boleta de Votación Oficial"}) %>
 
-<div class="container my-4" style="max-width: 600px;">
-    <!-- INFORMACIÓN FIJA DE LA BOLETA -->
-    <div class="card bg-dark text-white p-3 mb-4 border-0 shadow" style="border-radius: 12px;">
-        <div class="d-flex justify-content-between align-items-center small opacity-75">
-            <span>FDFF — CONTROL OFICIAL</span>
-            <span class="fw-bold">FASE: <%= fase.toUpperCase() %></span>
-        </div>
-        <h4 class="fw-bold text-warning my-2 text-center"><%= categoriaNombre %></h4>
-        <div class="border-top border-secondary pt-2 mt-1 row text-center small">
-            <div class="col-6"><strong>Panel N°:</strong> <%= infoPanel.numero_panel %></div>
-            <div class="col-6"><strong>Tu Asiento:</strong> Silla <%= infoPanel.numero_silla %></div>
+<div class="container my-3" style="max-width: 600px;">
+    <div class="card bg-dark text-white p-3 mb-3 border-0 shadow">
+        <div class="small opacity-75"><%= evento.nombre %></div>
+        <div class="fw-bold fs-5"><%= user.nombre %></div>
+        <div class="small text-warning">
+            <%= sillas.length ? sillas.map(s => 'Panel ' + s.panel + ' · Silla ' + s.silla).join('  |  ') : 'Sin silla asignada' %>
         </div>
     </div>
 
-    <!-- CUERPO DE LA BOLETA (IDÉNTICO A LA FÍSICA) -->
-    <form id="formBoletaDigital">
-        <input type="hidden" id="idPanel" value="<%= infoPanel.panel_id %>">
-        <input type="hidden" id="idSilla" value="<%= infoPanel.numero_silla %>">
+    <% if (evento.estado !== 'en_progreso') { %>
+        <div class="alert alert-warning">La competencia todavía no está en curso.</div>
+    <% } else if (!sillas.length) { %>
+        <div class="alert alert-warning">No tienes silla en ningún panel de este evento. Avisa a la mesa y vuelve a cargar la página.</div>
+    <% } else if (!actual) { %>
+        <div class="alert alert-warning">No hay categorías con atletas para votar.</div>
+    <% } else { %>
+        <label class="fw-bold small" for="selectBoleta">BOLETA (verifica que sea la categoría que está en tarima)</label>
+        <select id="selectBoleta" class="form-select form-select-lg border-primary fw-bold mb-3" onchange="location.search = '?b=' + encodeURIComponent(this.value)">
+            <% boletas.forEach(b => { %>
+                <option value="<%= b.id %>" <%= b.id === actual.id ? 'selected' : '' %>><%= b.enviada ? '✔ ' : '' %><%= b.etiqueta %> — <%= b.titulo %></option>
+            <% }) %>
+        </select>
 
-        <div class="card shadow-sm border-0 overflow-hidden mb-4" style="border-radius: 12px;">
-            <table class="table align-middle text-center table-striped mb-0">
-                <thead class="table-secondary small fw-bold">
-                    <tr>
-                        <th style="width: 25%;">Dorsal</th>
-                        <th class="text-start">Nombre Competidor</th>
-                        <th style="width: 35%;">Puesto / Lugar</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <% atletas.forEach(atleta => { %>
-                        <tr class="fila-boleta-voto">
-                            <!-- Input oculto para rastrear el ID del competidor -->
-                            <input type="hidden" class="input-atleta-id" value="<%= atleta.id %>">
-                            
-                            <td class="fw-bold fs-4 text-primary bg-light"><%= atleta.dorsal %></td>
-                            <td class="text-start fw-bold text-dark"><%= atleta.nombre %></td>
-                            <td class="p-2">
-                                <!-- Select dinámico de posiciones -->
-                                <select class="form-select form-select-lg fw-bold border-primary select-lugar-boleta text-center" 
-                                        onchange="verificarDuplicidadPuestos(this)" required style="font-size: 1.2rem;">
-                                    <option value="">--</option>
-                                    <% atletas.forEach((_, idx) => { %>
-                                        <option value="<%= idx + 1 %>"><%= idx + 1 %>° Lugar</option>
-                                    <% }) %>
-                                </select>
-                            </td>
-                        </tr>
-                    <% }) %>
-                </tbody>
-            </table>
-        </div>
+        <h5 class="fw-bold text-center mb-1"><%= actual.titulo %></h5>
+        <div class="text-center mb-3"><span class="badge bg-warning text-dark fs-6"><%= actual.etiqueta %></span></div>
 
-        <!-- BOTÓN ENVIAR BOLETA -->
-        <button type="button" onclick="enviarBoletaOficial()" class="btn btn-primary btn-lg w-100 fw-bold shadow py-3" style="border-radius: 10px;">
-            <i class="fas fa-paper-plane me-2"></i> FIRMAR Y ENVIAR BOLETA DIGITAL
-        </button>
-    </form>
+        <% if (actual.enviada) { %>
+            <div class="alert alert-success fw-bold">Boleta ya enviada. Si hay un error, avisa al estadístico.</div>
+        <% } else { %>
+            <p class="small mb-2">
+                Copia tu boleta de papel: puestos del <b>1</b> al <b><%= actual.puestos %></b>.
+                <% if (actual.puestos < actual.atletas.length) { %>Deja en «—» a quien no está en esta fase.<% } %>
+            </p>
+        <% } %>
+
+        <% actual.atletas.forEach(a => {
+            const mio = misVotos[a.miembros[0].atletaId]; %>
+            <div class="card mb-2 fila-voto" data-dorsal="<%= a.dorsal %>">
+                <div class="card-body py-2 d-flex align-items-center gap-3">
+                    <div class="fw-bold text-primary" style="font-size: 2rem; min-width: 64px;"><%= a.dorsal %></div>
+                    <div class="flex-grow-1 small"><%= a.nombres.join(' / ') %></div>
+                    <% if (actual.enviada) { %>
+                        <div class="fw-bold fs-4"><%= mio ? mio + '°' : '—' %></div>
+                    <% } else { %>
+                        <select class="form-select form-select-lg fw-bold border-primary select-lugar w-auto">
+                            <option value="">—</option>
+                            <% for (let n = 1; n <= actual.puestos; n++) { %><option value="<%= n %>"><%= n %>°</option><% } %>
+                        </select>
+                    <% } %>
+                </div>
+            </div>
+        <% }) %>
+
+        <% if (!actual.enviada) { %>
+            <button type="button" id="btnEnviar" class="btn btn-primary btn-lg w-100 fw-bold py-3 mt-2" onclick="enviarBoleta()">
+                <i class="fas fa-paper-plane me-2"></i>ENVIAR BOLETA
+            </button>
+        <% } %>
+    <% } %>
 </div>
 
-<script src="/js/supabase.js"></script>
+<% if (actual && !actual.enviada) { %>
 <script>
-    const _supabase = supabase.createClient("<%= SUPABASE_URL %>", "<%= SUPABASE_ANON_KEY %>");
+const PUESTOS = <%= actual.puestos %>;
+const BOLETA = <%- JSON.stringify(actual.id).replace(/</g, '\\u003c') %>;
+const filas = () => [...document.querySelectorAll('.fila-voto')];
 
-    // Función interactiva para impedir puestos duplicados en la boleta
-    function verificarDuplicidadPuestos(selectActual) {
-        const todosLosSelects = document.querySelectorAll('.select-lugar-boleta');
-        let valoresMarcados = [];
+function marcarRepetidos() {
+    const usos = {};
+    filas().forEach(f => {
+        const s = f.querySelector('.select-lugar');
+        s.classList.remove('bg-warning');
+        if (s.value) (usos[s.value] ||= []).push(s);
+    });
+    Object.values(usos).filter(g => g.length > 1).forEach(g => g.forEach(s => s.classList.add('bg-warning')));
+}
+document.querySelectorAll('.select-lugar').forEach(s => s.addEventListener('change', marcarRepetidos));
 
-// Limpiamos alertas visuales previas
-        todosLosSelects.forEach(s => s.classList.remove('is-invalid', 'border-danger'));
-
-        todosLosSelects.forEach(s => {
-            if (s.value) {
-                if (valoresMarcados.includes(s.value)) {
-                    alert(`¡Error reglamentario! Ya has asignado el puesto ${s.value}° a otro competidor. Cada atleta debe tener un lugar único.`);
-                    selectActual.value = ""; // Resetea la casilla en conflicto
-                } else {
-                    valoresMarcados.push(s.value);
-                }
-            }
-        });
+async function enviarBoleta() {
+    const marcados = filas()
+        .map(f => ({ dorsal: f.dataset.dorsal, lugar: Number(f.querySelector('.select-lugar').value) }))
+        .filter(x => x.lugar)
+        .sort((a, b) => a.lugar - b.lugar);
+    if (marcados.length !== PUESTOS || marcados.some((x, i) => x.lugar !== i + 1)) {
+        return alert('Debes asignar los puestos del 1 al ' + PUESTOS + ', sin repetir ni saltar.');
     }
+    const resumen = marcados.map(x => x.lugar + '°  →  #' + x.dorsal).join('\n');
+    if (!confirm('Compara con tu boleta de papel:\n\n' + resumen + '\n\n¿Enviar? Después no podrás cambiarla.')) return;
 
-    async function enviarBoletaOficial() {
-        const form = document.getElementById('formBoletaDigital');
-        if(!form.checkValidity()) return alert("Debe asignar un puesto/lugar a cada atleta del listado antes de enviar.");
-
-        if(!confirm("¿Confirma enviar su veredicto? Una vez firmada la boleta digital no podrá modificarse.")) return;
-
-        const panelId = document.getElementById('idPanel').value;
-        const filas = document.querySelectorAll('.fila-boleta-voto');
-        let registrosVotos = [];
-
-        filas.forEach(fila => {
-            registrosVotos.push({
-                id_evento: "<%= eventoId %>",
-                evento_cat_id: "<%= catRelId %>",
-                panel_id: panelId,
-                juez_id: "<%= user.id %>", // El ID del juez logueado en la tablet
-                atleta_id: fila.querySelector('.input-atleta-id').value,
-                posicion_asignada: parseInt(fila.querySelector('.select-lugar-boleta').value),
-                fase_competencia: "<%= fase %>"
-            });
+    const boton = document.getElementById('btnEnviar');
+    boton.disabled = true;
+    try {
+        const resp = await fetch(location.pathname, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ boleta: BOLETA, posiciones: Object.fromEntries(marcados.map(x => [x.dorsal, x.lugar])) })
         });
-
-        // Guardado masivo directo en la tabla unificada de votaciones
-        const { error } = await _supabase.from('votaciones_jueces').insert(registrosVotos);
-
-        if(error) {
-            alert("Error al transmitir boleta: " + error.message);
-        } else {
-            alert("¡Boleta digital enviada y firmada exitosamente en la mesa de control!");
-            window.location.href = '/eventos'; // Lo saca de la boleta tras votar
-        }
+        const json = await resp.json();
+        alert(json.mensaje);
+        if (json.estado) return location.assign(location.pathname);
+        if (resp.status === 409) return location.reload();
+    } catch (e) {
+        alert('No se pudo enviar. Revisa la conexión; si ya tenías sesión larga, vuelve a entrar.');
     }
+    boton.disabled = false;
+}
 </script>
+<% } %>
 
 <%- include("../template/footer") %>

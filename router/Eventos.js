@@ -4,6 +4,7 @@ const { checkRole, checkPermiso } = require('../middlewares/auth');
 const eventosController = require('../controllers/eventosController');
 const estadisticasController = require('../controllers/estadisticasController');
 const programaController = require('../controllers/programaController');
+const boletaController = require('../controllers/boletaController');
 const atletasController = require('../controllers/atletasController');
 const multer = require('multer');
 const upload = multer({ storage: multer.memoryStorage() });
@@ -73,7 +74,8 @@ routerEventos.get('/:id/presidente-mesa-actual', checkPermiso('computo', 'ver'),
 routerEventos.post('/:id/inyectar-jueces-mc', checkPermiso('computo', 'editar'), eventosController.inyectarJuecesMC);
 
 // VOTACIÓN: el juez accede a su boleta — se mantiene checkRole estático
-routerEventos.get('/:id/votacion', checkRole(['admin', 'juez']), eventosController.verBoletaJuez);
+routerEventos.get('/:id/votacion', checkRole(['admin', 'juez']), boletaController.verBoleta);
+routerEventos.post('/:id/votacion', checkRole(['admin', 'juez']), boletaController.enviarBoleta);
 
 // REPORTE OFICIAL
 routerEventos.get('/:id/reporte-oficial', checkPermiso('reportes', 'ver'), eventosController.verReporteOficial);

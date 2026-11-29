@@ -118,6 +118,13 @@
                             </a>
                         <% } %>
 
+                        <!-- Quien es juez solo por función no entra en el bloque de personal técnico -->
+                        <% if (!['admin', 'estadistico', 'juez'].includes(user.role) && (user.funciones || []).includes('juez')) { %>
+                            <a href="/eventos/<%= evento.id %>/votacion" class="btn btn-dark btn-lg fw-bold">
+                                <i class="fas fa-clipboard-check"></i> BOLETA DIGITAL DEL JUEZ
+                            </a>
+                        <% } %>
+
                         <!-- ROL ADMIN / ESTADISTICO / JUEZ -->
                         <% if (['admin', 'estadistico', 'juez'].includes(user.role)) { %>
                             <div class="border-top pt-3 mt-2">
