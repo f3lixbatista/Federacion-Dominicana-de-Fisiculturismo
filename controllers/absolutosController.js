@@ -101,19 +101,6 @@ const verMesaComputoAbsoluto = async (req, res) => {
     }
 };
 
-const verBoletaAbsoluto = async (req, res) => {
-    const { idEvento } = req.params;
-    try {
-        const grupo = await _grupo(idEvento, req.query.disciplina, req.query.modalidad);
-        if (!grupo) return res.status(404).send('Este absoluto todavía no tiene 2 ganadores oficializados.');
-        const [evento, paneles] = await Promise.all([_evento(idEvento), panelesDelEvento(idEvento)]);
-        const panel = elegirPanel(paneles, { pedido: req.query.panel });
-        res.render('estadisticas/boleta_absoluto', { evento, grupo, jueces: panel?.jueces || [], panel });
-    } catch (error) {
-        res.status(500).send('Error: ' + error.message);
-    }
-};
-
 const imprimirResultadosAbsolutos = async (req, res) => {
     const { idEvento } = req.params;
     try {
@@ -192,9 +179,9 @@ const enviarAbsolutoMC = async (req, res) => {
 
 module.exports = {
     agruparAbsolutos,
+    claveGrupo,
     verGestionAbsolutos,
     verMesaComputoAbsoluto,
-    verBoletaAbsoluto,
     imprimirResultadosAbsolutos,
     oficializarAbsoluto,
     enviarAbsolutoMC

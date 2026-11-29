@@ -2,9 +2,9 @@
 // La RLS de votaciones_jueces exige MFA y no hay pantalla para activarlo; por decisión del administrador
 // el voto entra por el servidor sin MFA. Por eso aquí se valida todo: silla, atletas, puestos y un solo envío.
 const { supabaseAdmin } = require('../config/supabase');
-const { panelesDelEvento } = require('../services/panelesService');
+const { panelesDelEvento, elegirPanel } = require('../services/panelesService');
 const { programaInicial } = require('./programaController');
-const { agruparAbsolutos } = require('./absolutosController');
+const { agruparAbsolutos, claveGrupo } = require('./absolutosController');
 const { resolverFaseAutomatica, calcularPosicionesFinales } = require('../services/votingService');
 
 const EN_TARIMA = ['abierta activa', 'abierta exhibicion', 'exhibicion'];
@@ -162,6 +162,25 @@ const verBoletasPapel = async (req, res) => {
     }
 };
 
+// El absoluto usa las mismas boletas para cortar; sin disciplina salen todos los que ya se pueden disputar.
+const verBoletaAbsoluto = async (req, res) => {
+    try {
+        const { idEvento } = req.params;
+        const { disciplina, modalidad, panel } = req.query;
+        const [{ evento, boletas }, paneles] = await Promise.all([_boletasDelEvento(idEvento), panelesDelEvento(idEvento)]);
+        const pedido = disciplina ? `abs:${claveGrupo(disciplina, modalidad)}` : null;
+        const lista = boletas.map((b, i) => ({ ...b, numero: i + 1 }))
+            .filter(b => b.fase === 'absoluto' && (!pedido || b.id === pedido));
+        if (!lista.length) return res.status(404).send('Este absoluto todavía no tiene 2 ganadores oficializados.');
+        const sillas = elegirPanel(paneles, { pedido: panel })?.jueces.length || 7;
+        const copias = Math.min(Math.max(parseInt(req.query.copias, 10) || sillas, 1), 11);
+        res.render('estadisticas/boletas_cortar', { evento, lista, pendientes: [], listas: [], final: null, copias });
+    } catch (error) {
+        console.error('Error armando boletas de absoluto:', error.message);
+        res.status(500).send('No se pudieron generar las boletas.');
+    }
+};
+
 const verBoleta = async (req, res) => {
     try {
         const { evento, sillas, votos, boletas } = await _datos(req.params.id, res.locals.user.id);
@@ -211,4 +230,4 @@ const enviarBoleta = async (req, res) => {
     }
 };
 
-module.exports = { armarBoletas, filasDeVoto, verBoleta, enviarBoleta, verBoletasPapel };
+module.exports = { armarBoletas, filasDeVoto, verBoleta, enviarBoleta, verBoletasPapel, verBoletaAbsoluto };
