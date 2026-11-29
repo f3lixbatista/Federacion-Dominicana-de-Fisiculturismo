@@ -1,0 +1,202 @@
+<%- include("../template/cabecera", {tituloWeb: "Programa del Evento"}) %>
+
+<div class="container my-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+            <h3 class="fw-bold mb-0"><i class="fas fa-scroll text-danger me-2"></i>Programa General del Evento</h3>
+            <div class="text-muted"><%= evento.nombre %> — no cambia dorsales ni el orden de salida.</div>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+            <button type="button" class="btn btn-success fw-bold" onclick="guardarPrograma()"><i class="fas fa-save me-1"></i>Guardar programa</button>
+            <a class="btn btn-outline-primary fw-bold" href="/eventos/<%= evento.id %>/programa-resumido" target="_blank"><i class="fas fa-print me-1"></i>Ver / imprimir</a>
+            <button type="button" class="btn btn-outline-secondary" onclick="restablecer()">Empezar de nuevo</button>
+        </div>
+    </div>
+
+    <% if (sinGuardar) { %>
+        <div class="alert alert-warning py-2" id="avisoPropuesta">Esta es una <b>propuesta</b> según la cantidad de competidores. Ordénala, agrega las actividades y pulsa <b>Guardar programa</b>.</div>
+    <% } %>
+
+    <div class="card shadow-sm mb-3">
+        <div class="card-body">
+            <div class="row g-2 align-items-end">
+                <div class="col-sm-3">
+                    <label class="form-label small fw-bold mb-1" for="actTipo">Tipo</label>
+                    <select id="actTipo" class="form-select form-select-sm">
+                        <% tiposActividad.forEach(t => { %><option value="<%= t %>"><%= t %></option><% }) %>
+                    </select>
+                </div>
+                <div class="col-sm-5">
+                    <label class="form-label small fw-bold mb-1" for="actNombre">Actividad</label>
+                    <input id="actNombre" class="form-control form-control-sm" maxlength="150" placeholder="Ej.: Palabras del presidente">
+                </div>
+                <div class="col-sm-2">
+                    <label class="form-label small fw-bold mb-1" for="actPos">En la posición</label>
+                    <input id="actPos" type="number" min="1" class="form-control form-control-sm" placeholder="al final">
+                </div>
+                <div class="col-sm-2">
+                    <button type="button" class="btn btn-warning btn-sm fw-bold w-100" onclick="agregarActividad()">Agregar</button>
+                </div>
+            </div>
+            <div class="d-flex flex-wrap gap-1 mt-2" id="rapidas">
+                <button type="button" class="btn btn-sm btn-outline-dark" data-tipo="Protocolo" data-nombre="Himno Nacional">Himno Nacional</button>
+                <button type="button" class="btn btn-sm btn-outline-dark" data-tipo="Protocolo" data-nombre="Oración de inicio">Oración</button>
+                <button type="button" class="btn btn-sm btn-outline-dark" data-tipo="Apertura" data-nombre="Palabras del Presidente">Palabras del Presidente</button>
+                <button type="button" class="btn btn-sm btn-outline-dark" data-tipo="Premiación" data-nombre="Ceremonia de premiación">Premiación</button>
+                <button type="button" class="btn btn-sm btn-outline-dark" data-tipo="Receso" data-nombre="Receso">Receso</button>
+                <button type="button" class="btn btn-sm btn-outline-dark" data-tipo="Artístico" data-nombre="Presentación artística">Presentación artística</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="listaBloques"></div>
+
+    <div class="text-end my-3">
+        <button type="button" class="btn btn-success btn-lg fw-bold" onclick="guardarPrograma()"><i class="fas fa-save me-1"></i>Guardar programa</button>
+    </div>
+</div>
+
+<script>
+const EVENTO_ID = "<%= evento.id %>";
+const CATEGORIAS = new Map(<%- JSON.stringify(categorias.map(c => [c.id, c])).replace(/</g, '\\u003c') %>);
+const PROPUESTA = <%- JSON.stringify(propuestaInicial).replace(/</g, '\\u003c') %>;
+let bloques = <%- JSON.stringify(bloques).replace(/</g, '\\u003c') %>;
+let sinCambios = true;
+let arrastrado = null;
+
+const lista = document.getElementById('listaBloques');
+
+function el(tag, clase, texto) {
+    const nodo = document.createElement(tag);
+    if (clase) nodo.className = clase;
+    if (texto !== undefined) nodo.textContent = texto;
+    return nodo;
+}
+
+function selector(opciones, valor, alCambiar, titulo) {
+    const s = el('select', 'form-select form-select-sm w-auto');
+    s.title = titulo;
+    opciones.forEach(([v, t]) => s.add(new Option(t, v, false, String(valor ?? '') === v)));
+    s.addEventListener('change', () => { alCambiar(s.value); cambio(); });
+    return s;
+}
+
+function boton(texto, clase, titulo, accion) {
+    const b = el('button', 'btn btn-sm ' + clase, texto);
+    b.type = 'button';
+    b.title = titulo;
+    b.addEventListener('click', accion);
+    return b;
+}
+
+function cambio() {
+    sinCambios = false;
+    pintar();
+}
+
+function mover(desde, hasta) {
+    hasta = Math.min(Math.max(hasta, 0), bloques.length - 1);
+    if (desde === hasta) return pintar();
+    const [bloque] = bloques.splice(desde, 1);
+    bloques.splice(hasta, 0, bloque);
+    cambio();
+}
+
+function pintar() {
+    lista.replaceChildren(...bloques.map((b, i) => {
+        const esCategoria = !!b.evento_cat_id;
+        const fila = el('div', 'card mb-1 ' + (esCategoria ? 'border-danger' : 'border-warning bg-warning bg-opacity-10'));
+        const cuerpo = el('div', 'card-body py-2 d-flex flex-wrap align-items-center gap-2');
+
+        const asa = el('span', 'text-muted fs-5', '⣿');
+        asa.draggable = true;
+        asa.style.cursor = 'grab';
+        asa.addEventListener('dragstart', e => { arrastrado = i; e.dataTransfer.setData('text/plain', ''); });
+        fila.addEventListener('dragover', e => e.preventDefault());
+        fila.addEventListener('drop', e => { e.preventDefault(); if (arrastrado !== null) mover(arrastrado, i); arrastrado = null; });
+
+        const numero = el('input', 'form-control form-control-sm text-center fw-bold');
+        numero.type = 'number';
+        numero.value = i + 1;
+        numero.style.width = '68px';
+        numero.addEventListener('change', () => mover(i, (parseInt(numero.value) || i + 1) - 1));
+
+        cuerpo.append(asa, numero,
+            boton('▲', 'btn-outline-secondary', 'Subir', () => mover(i, i - 1)),
+            boton('▼', 'btn-outline-secondary', 'Bajar', () => mover(i, i + 1)));
+
+        if (esCategoria) {
+            const cat = CATEGORIAS.get(b.evento_cat_id);
+            const nombre = el('div', 'flex-grow-1 fw-bold', cat.nombre);
+            nombre.append(el('span', 'text-muted fw-normal small ms-2', cat.competidores + (cat.competidores === 1 ? ' competidor' : ' competidores')));
+            cuerpo.append(nombre,
+                selector([['eliminatoria', 'Eliminatoria'], ['semifinal', 'Semifinal'], ['final', 'Final']], b.fase, v => b.fase = v, 'Fase'),
+                selector([['', 'Sin round'], ['1', 'Round 1'], ['2', 'Round 2']], b.round, v => b.round = v ? Number(v) : null, 'Round'),
+                boton('⧉', 'btn-outline-primary', 'Repetir esta categoría (otra fase o round)', () => { bloques.splice(i + 1, 0, { ...b }); cambio(); }));
+        } else {
+            const texto = el('input', 'form-control form-control-sm flex-grow-1 w-auto');
+            texto.value = b.nombre;
+            texto.maxLength = 150;
+            texto.addEventListener('input', () => { b.nombre = texto.value; sinCambios = false; });
+            cuerpo.append(el('span', 'badge bg-warning text-dark', b.tipo), texto);
+        }
+
+        cuerpo.append(boton('✕', 'btn-outline-danger', 'Quitar del programa', () => {
+            if (!confirm('¿Quitar este bloque del programa?')) return;
+            bloques.splice(i, 1);
+            cambio();
+        }));
+        fila.append(cuerpo);
+        return fila;
+    }));
+}
+
+function agregarActividad() {
+    const nombre = document.getElementById('actNombre').value.trim();
+    if (!nombre) return alert('Escribe la actividad.');
+    const posicion = parseInt(document.getElementById('actPos').value);
+    const indice = posicion >= 1 ? Math.min(posicion - 1, bloques.length) : bloques.length;
+    bloques.splice(indice, 0, { tipo: document.getElementById('actTipo').value, nombre });
+    document.getElementById('actNombre').value = '';
+    document.getElementById('actPos').value = '';
+    cambio();
+    lista.children[indice].scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+document.getElementById('rapidas').addEventListener('click', e => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    document.getElementById('actTipo').value = b.dataset.tipo;
+    document.getElementById('actNombre').value = b.dataset.nombre;
+    document.getElementById('actPos').focus();
+});
+
+function restablecer() {
+    if (!confirm('Se vuelve a la propuesta inicial y se quitan las actividades que agregaste. ¿Continuar?')) return;
+    bloques = PROPUESTA.map(b => ({ ...b }));
+    cambio();
+}
+
+async function guardarPrograma() {
+    try {
+        const resp = await fetch('/eventos/' + EVENTO_ID + '/programa', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ bloques })
+        });
+        const json = await resp.json();
+        if (!json.estado) return alert('Error: ' + json.mensaje);
+        sinCambios = true;
+        const aviso = document.getElementById('avisoPropuesta');
+        if (aviso) aviso.style.display = 'none';
+        alert(json.mensaje);
+    } catch (e) {
+        alert('No se pudo guardar. Revisa la conexión e intenta de nuevo.');
+    }
+}
+
+window.addEventListener('beforeunload', e => { if (!sinCambios) e.preventDefault(); });
+pintar();
+</script>
+
+<%- include("../template/footer") %>

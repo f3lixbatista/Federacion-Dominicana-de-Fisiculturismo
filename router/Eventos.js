@@ -3,6 +3,7 @@ const routerEventos = express.Router();
 const { checkRole, checkPermiso } = require('../middlewares/auth');
 const eventosController = require('../controllers/eventosController');
 const estadisticasController = require('../controllers/estadisticasController');
+const programaController = require('../controllers/programaController');
 const atletasController = require('../controllers/atletasController');
 const multer = require('multer');
 const upload = multer({ storage: multer.memoryStorage() });
@@ -58,6 +59,8 @@ routerEventos.post('/:id/mc-siguiente-resultado', checkPermiso('monitor_mc', 've
 
 routerEventos.get('/:id/preparacion', checkPermiso('preparacion', 'editar'), eventosController.prepararEventoPage);
 routerEventos.post('/preparacion/oficializar', checkPermiso('preparacion', 'editar'), eventosController.oficializarPreparacion);
+routerEventos.get('/:id/programa', checkPermiso('preparacion', 'editar'), programaController.verEditorPrograma);
+routerEventos.post('/:id/programa', checkPermiso('preparacion', 'editar'), programaController.guardarPrograma);
 routerEventos.get('/:id/programa-oficial', checkPermiso('programa', 'ver'), eventosController.verProgramaOficial);
 routerEventos.get('/:id/programa-resumido', checkPermiso('programa', 'ver'), eventosController.verProgramaResumido);
 

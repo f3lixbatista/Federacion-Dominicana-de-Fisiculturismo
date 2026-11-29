@@ -36,7 +36,9 @@
         .fila-programa {
             display: flex; align-items: center; gap: 10px;
             padding: 6px 10px; border-bottom: 1px solid #ddd;
+            break-inside: avoid; page-break-inside: avoid;
         }
+        .tabla-atletas-cat { break-inside: avoid; page-break-inside: avoid; }
         .fila-programa:nth-child(even) { background: #f7f7f7; }
         .num-orden {
             min-width: 26px; text-align: center; font-weight: bold; font-size: 10.5pt;
@@ -73,7 +75,7 @@
 <body>
 
 <div class="controles">
-    <h5><%= resumido ? '📄 Programa Resumido' : '📋 Programa Oficial' %> del Evento — <%= evento.nombre %></h5>
+    <h5><%= resumido ? '📄 Programa General' : '📋 Programa Oficial' %> del Evento — <%= evento.nombre %></h5>
     <button class="btn-imprimir" onclick="window.print()">🖨️ Imprimir</button>
     <button class="btn-cerrar" onclick="window.close()">✕ Cerrar</button>
 </div>
@@ -93,7 +95,7 @@
     </div>
 
     <div class="titulo-listado">
-        <h4><%= resumido ? 'Programa Resumido' : 'Programa Oficial y Aprobado' %></h4>
+        <h4><%= resumido ? 'Programa General del Evento' : 'Programa Oficial y Aprobado' %></h4>
         <p><%= resumido ? 'Estructura del evento sin listado de atletas — categorías, actividades e invitados' : 'Guion completo de tarima — categorías y actividades en orden de salida' %></p>
     </div>
 
@@ -123,6 +125,7 @@
     <% } %>
 
     <% if (programa && programa.length > 0) { %>
+        <% const _yaListadas = new Set(); %>
         <% programa.forEach(bloque => { %>
             <% const claseTipo = {
                 'Categoría': 'tipo-categoria', 'Protocolo': 'tipo-protocolo', 'Premiación': 'tipo-premiacion',
@@ -133,12 +136,16 @@
                 <span class="badge-tipo <%= claseTipo %>"><%= bloque.tipo %></span>
                 <span class="nombre-bloque">
                     <%= bloque.nombre %>
-                    <% if (bloque.tipo === 'Categoría' && bloque.totalAtletas) { %>
-                        <span class="detalle-cat">— <%= bloque.totalAtletas %> atleta<%= bloque.totalAtletas === 1 ? '' : 's' %><% if (bloque.dorsalMin) { %>, dorsales <%= bloque.dorsalMin %>–<%= bloque.dorsalMax %><% } %></span>
+                    <% if (bloque.tipo === 'Categoría' && bloque.top) { %>
+                        <span class="detalle-cat">— los <%= bloque.top %> clasificados</span>
+                    <% } else if (bloque.tipo === 'Categoría' && bloque.totalAtletas) { %>
+                        <span class="detalle-cat">— <%= bloque.totalAtletas %> atleta<%= bloque.totalAtletas === 1 ? '' : 's' %><% if (bloque.dorsalMin) { %>, <%= bloque.dorsalMin === bloque.dorsalMax ? 'dorsal ' + bloque.dorsalMin : 'dorsales ' + bloque.dorsalMin + '–' + bloque.dorsalMax %><% } %></span>
                     <% } %>
                 </span>
             </div>
-            <% if (!resumido && bloque.tipo === 'Categoría' && bloque.atletas && bloque.atletas.length > 0) { %>
+            <% const _primeraVez = bloque.tipo === 'Categoría' && !_yaListadas.has(bloque.evento_cat_id); %>
+            <% if (_primeraVez) { _yaListadas.add(bloque.evento_cat_id); } %>
+            <% if (!resumido && _primeraVez && bloque.atletas && bloque.atletas.length > 0) { %>
                 <table class="tabla-atletas-cat">
                     <thead><tr><th class="col-dorsal">#</th><th>Atleta</th><th>Ciudad</th><th>Team</th></tr></thead>
                     <tbody>
