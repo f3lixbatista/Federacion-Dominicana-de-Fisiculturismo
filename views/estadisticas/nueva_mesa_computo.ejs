@@ -1,62 +1,76 @@
-<%- include("../template/cabecera", {tituloWeb: "Mesa de Cómputo Avanzada"}) %>
+<%- include("../template/cabecera", {tituloWeb: "Mesa de Cómputo Absoluto"}) %>
+<% const _ganadorActual = grupo.campeones.find(c => c.es_ganador_absoluto); %>
 
 <div class="container-fluid my-4 px-4">
-    <div class="card bg-dark text-white p-3 mb-4 shadow border-0">
-        <div class="d-flex justify-content-between align-items-center">
+    <div class="card bg-dark text-white p-3 mb-3 shadow border-0">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
             <div>
-                <h2 class="fw-bold mb-0">ORDEN #<%= catRel.orden_secuencia_categoria %>: <%= catRel.categorias.nombre %></h2>
-                <span class="badge bg-warning text-dark fw-bold text-uppercase">
-                    FASE ACTUAL: <%= faseTrabajo.replace('_', ' ') %>
-                </span>
+                <h3 class="fw-bold mb-0">ABSOLUTO: <%= grupo.disciplina %> (<%= grupo.modalidad %>)</h3>
+                <span class="badge bg-warning text-dark"><%= grupo.campeones.length %> ganadores · <%= jueces.length %> jueces</span>
+                <% if (_ganadorActual) { %><span class="badge bg-success">Oficializado: #<%= _ganadorActual.numero_atleta %> <%= _ganadorActual.atletas?.nombre %></span><% } %>
             </div>
-            <div class="text-end">
-                <p class="small mb-0 text-muted">Panel de Jueces Activo: 1</p>
-                <h4 class="mb-0 text-info">Inscritos: <%= competidores.length %> Atletas</h4>
-            </div>
+            <a href="/estadisticas/<%= idEvento %>/absolutos" class="btn btn-outline-light btn-sm"><i class="fas fa-arrow-left me-1"></i>Volver a absolutos</a>
         </div>
     </div>
 
-    <div class="card shadow-lg border-0 overflow-hidden" style="border-radius: 15px;">
+    <% if (paneles.length) { %>
+        <div class="d-flex align-items-center gap-3 flex-wrap mb-3">
+            <label class="fw-bold mb-0" for="selectPanel">PANEL QUE JUZGA:</label>
+            <select id="selectPanel" class="form-select border-warning fw-bold w-auto">
+                <% paneles.forEach(p => { %>
+                    <option value="<%= p.numero %>" data-id="<%= p.id %>" <%= panelActivo && p.id === panelActivo.id ? 'selected' : '' %>>Panel N° <%= p.numero %> (<%= p.jueces.length %> jueces)</option>
+                <% }) %>
+            </select>
+            <a class="btn btn-outline-dark btn-sm" target="_blank"
+               href="/estadisticas/<%= idEvento %>/boleta-absoluto?disciplina=<%= encodeURIComponent(grupo.disciplina) %>&modalidad=<%= encodeURIComponent(grupo.modalidad) %>&panel=<%= panelActivo.numero %>">
+                <i class="fas fa-print me-1"></i>Boletas de este panel
+            </a>
+            <button type="button" class="btn btn-primary btn-sm fw-bold" onclick="location.reload()"><i class="fas fa-sync me-1"></i>Traer boletas enviadas</button>
+        </div>
+    <% } %>
+    <% if (votosFuera) { %>
+        <div class="alert alert-warning fw-bold">Hay votos guardados de <%= votosFuera %> juez(es) que no están en este panel: no se muestran ni cuentan. Verifica que sea el panel correcto.</div>
+    <% } %>
+    <% if (grupo.pendientes.length) { %>
+        <div class="alert alert-warning">Falta el ganador de: <b><%= grupo.pendientes.join(', ') %></b>. Oficializa esas categorías antes de juzgar este absoluto.</div>
+    <% } %>
+    <% if (!jueces.length) { %>
+        <div class="alert alert-danger">No hay panel de jueces, así que no hay dónde digitar. Créalo en la página del evento con <b>Configurar paneles de jueces</b> y recarga.</div>
+    <% } %>
+
+    <div class="card shadow border-0 mb-3">
         <div class="table-responsive">
-            <table class="table table-bordered table-hover align-middle text-center mb-0" id="matrizVotos">
+            <table class="table table-bordered table-hover align-middle text-center mb-0">
                 <thead class="table-secondary small fw-bold">
                     <tr>
-                        <th style="width: 50px;">Num.</th>
-                        <th class="text-start ps-3">Nombre Atleta</th>
-                        <% jueces.forEach((j, i) => { %>
-                            <th>Juez <%= i+1 %><br><span class="small opacity-50"><%= j.profiles.nombre.split(' ')[0] %></span></th>
+                        <th>Núm.</th>
+                        <th class="text-start">Atleta</th>
+                        <% jueces.forEach(j => { %>
+                            <th>Silla <%= j.silla %><br><span class="small opacity-50"><%= j.nombre %></span></th>
                         <% }) %>
-                        
-                        <% if(faseTrabajo === 'final_r2') { %>
-                            <th class="table-primary text-primary">R1</th>
-                        <% } %>
-
                         <th class="table-dark">TOTAL</th>
                         <th class="table-success">LUGAR</th>
                     </tr>
                 </thead>
                 <tbody>
-                    <% competidores.forEach(comp => { %>
-                        <tr class="fila-atleta" data-id="<%= comp.atleta_id %>">
-                            <td class="fw-bold fs-5 bg-light"><%= comp.numero_atleta %></td>
-                            <td class="text-start ps-3 fw-bold"><%= comp.atletas.nombre %></td>
-                            
-                            <% jueces.forEach(j => { 
-                                const v = votos.find(v => v.atleta_id === comp.atleta_id && v.juez_id === j.profiles.id);
-                            %>
+                    <% grupo.campeones.forEach(c => { %>
+                        <tr class="fila-atleta" data-id="<%= c.id %>">
+                            <td class="fw-bold fs-4 bg-light"><%= c.numero_atleta %></td>
+                            <td class="text-start">
+                                <div class="fw-bold"><%= c.atletas?.nombre %></div>
+                                <div class="small text-muted"><%= c.eventos_categorias.categorias.nombre %></div>
+                            </td>
+                            <% jueces.forEach(j => {
+                                const v = votos.find(v => v.atleta_id === c.atleta_id && v.evento_cat_id === c.evento_cat_id && v.juez_id === j.id); %>
                                 <td class="p-1">
-                                    <input type="number" class="form-control text-center fw-bold input-voto" 
+                                    <input type="number" min="1" max="<%= grupo.campeones.length %>" inputmode="numeric"
+                                           class="form-control text-center fw-bold input-voto" style="min-width:60px;"
                                            value="<%= v ? v.posicion_asignada : '' %>"
-                                           data-juez="<%= j.profiles.id %>">
+                                           data-juez="<%= j.id %>" data-atleta="<%= c.atleta_id %>" data-cat="<%= c.evento_cat_id %>">
                                 </td>
                             <% }) %>
-
-                            <% if(faseTrabajo === 'final_r2') { %>
-                                <td class="fw-bold text-primary bg-primary bg-opacity-10"><%= comp.puntos_final_r1 || 0 %></td>
-                            <% } %>
-
                             <td class="fw-bold fs-5 cell-total">--</td>
-                            <td class="fw-bold fs-4 text-success cell-posicion">--</td>
+                            <td class="fw-bold fs-4 text-success cell-lugar">--</td>
                         </tr>
                     <% }) %>
                 </tbody>
@@ -64,158 +78,155 @@
         </div>
     </div>
 
-    <div class="row mt-4 g-3">
+    <div class="row g-2 align-items-end">
         <div class="col-md-3">
-            <button onclick="calcularFase()" class="btn btn-primary w-100 fw-bold py-3">
-                <i class="fas fa-calculator me-2"></i> CALCULAR LUGARES
-            </button>
+            <button type="button" class="btn btn-dark w-100 fw-bold py-3" onclick="enviarMC(null)"><i class="fas fa-bullhorn me-2"></i>1. LLAMAR A TARIMA</button>
         </div>
         <div class="col-md-3">
-            <button onclick="enviarABackstage()" class="btn btn-dark w-100 fw-bold py-3">
-                <i class="fas fa-user-shield me-2"></i> MANDAR A BACKSTAGE
-            </button>
+            <button type="button" class="btn btn-primary w-100 fw-bold py-3" onclick="calcular()"><i class="fas fa-calculator me-2"></i>2. CALCULAR LUGARES</button>
         </div>
         <div class="col-md-3">
-            <button onclick="oficializarYPasar()" class="btn btn-success w-100 fw-bold py-3">
-                <i class="fas fa-forward me-2"></i> OFICIALIZAR Y SIG. FASE
-            </button>
+            <label class="form-label small fw-bold mb-1" for="selectGanador">Campeón absoluto</label>
+            <select id="selectGanador" class="form-select mb-1" disabled><option>Primero calcula</option></select>
+            <button type="button" id="btnOficializar" class="btn btn-success w-100 fw-bold" onclick="oficializar()" disabled>3. OFICIALIZAR</button>
         </div>
         <div class="col-md-3">
-            <button onclick="enviarPremiacionMC()" class="btn btn-danger w-100 fw-bold py-3" id="btnMC" disabled>
-                <i class="fas fa-microphone me-2"></i> CEREMONIA PREMIACIÓN
-            </button>
+            <button type="button" id="btnPremiar" class="btn btn-danger w-100 fw-bold py-3" onclick="premiar()" disabled><i class="fas fa-microphone me-2"></i>4. PREMIACIÓN AL MC</button>
         </div>
     </div>
 </div>
 
-<script src="/js/supabase.js"></script>
 <script>
-    window._supabase = supabase.createClient("<%= SUPABASE_URL %>", "<%= SUPABASE_ANON_KEY %>");
-    const idEvento = "<%= catRel.evento_id %>";
-    const catRelId = "<%= catRel.id %>";
+const BASE = <%- JSON.stringify({ idEvento, disciplina: grupo.disciplina, modalidad: grupo.modalidad }).replace(/</g, '\\u003c') %>;
+let ordenCalculado = null;
+const guardando = new Set();
 
-    function calcularFase() {
-        const fase = '<%= faseTrabajo %>';
-        const filas = document.querySelectorAll('.fila-atleta');
-        let tablaParaRanking = [];
+const filas = () => [...document.querySelectorAll('.fila-atleta')];
 
-        filas.forEach(fila => {
-            const inputs = fila.querySelectorAll('.input-voto');
-            let votos = Array.from(inputs).map(i => parseInt(i.value)).filter(v => !isNaN(v));
+async function enviar(url, cuerpo) {
+    const resp = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo) });
+    if (resp.status === 403) throw new Error('Tu cuenta no tiene permiso para esta acción.');
+    const json = await resp.json();
+    if (!json.estado) throw new Error(json.mensaje || 'No se pudo completar.');
+    return json;
+}
 
-            if (votos.length === 0) return;
+function marcarRepetidos() {
+    const vistos = {};
+    document.querySelectorAll('.input-voto').forEach(i => {
+        i.classList.remove('bg-warning');
+        if (i.value) (vistos[i.dataset.juez + '|' + i.value] ||= []).push(i);
+    });
+    Object.values(vistos).filter(g => g.length > 1).forEach(g => g.forEach(i => i.classList.add('bg-warning')));
+}
 
-            let votosLimpios = [...votos];
-            if (votos.length >= 5) {
-                votosLimpios.sort((a, b) => a - b);
-                votosLimpios.pop();
-                votosLimpios.shift();
-            }
+function invalidarCalculo() {
+    ordenCalculado = null;
+    filas().forEach(f => { f.querySelector('.cell-total').textContent = '--'; f.querySelector('.cell-lugar').textContent = '--'; });
+    document.getElementById('selectGanador').disabled = true;
+    document.getElementById('btnOficializar').disabled = true;
+    document.getElementById('btnPremiar').disabled = true;
+}
 
-            let totalFase = votosLimpios.reduce((a, b) => a + b, 0);
-
-            if (fase === 'final_r2') {
-                const r1Index = fila.cells.length - 3; // El total está en -2, R1 en -3
-                const r1 = parseInt(fila.cells[r1Index].innerText) || 0;
-                totalFase += r1;
-            }
-
-            fila.querySelector('.cell-total').innerText = totalFase;
-            tablaParaRanking.push({ id: fila.dataset.id, puntos: totalFase, votosOriginales: votos });
-        });
-
-        // Desempate por Relative Placement (misma regla que services/votingService.js):
-        // a igualdad de puntos, gana quien tenga más votos en los puestos más altos.
-        tablaParaRanking.forEach(item => {
-            const hist = new Array(16).fill(0);
-            item.votosOriginales.forEach(v => { if (v >= 1 && v <= 15) hist[v]++; });
-            item._hist = hist;
-        });
-
-        tablaParaRanking.sort((a, b) => {
-            if (a.puntos !== b.puntos) return a.puntos - b.puntos;
-            for (let i = 1; i <= 15; i++) {
-                if (a._hist[i] !== b._hist[i]) return b._hist[i] - a._hist[i];
-            }
-            return 0;
-        });
-        tablaParaRanking.forEach((item, index) => {
-            const fila = document.querySelector(`.fila-atleta[data-id="${item.id}"]`);
-            fila.querySelector('.cell-posicion').innerText = (index + 1) + "°";
-        });
-
-        if (fase.includes('final')) document.getElementById('btnMC').disabled = false;
-    }
-
-    async function enviarABackstage() {
-        const fase = '<%= faseTrabajo %>';
-        const filas = document.querySelectorAll('.fila-atleta');
-        let clasificados = [];
-        const limite = fase === 'eliminatoria' ? 15 : 6;
-
-        filas.forEach(f => {
-            const posicionCell = f.querySelector('.cell-posicion').innerText;
-            if (posicionCell && posicionCell !== '--') {
-                const pos = parseInt(posicionCell);
-                if (pos <= limite) {
-                    clasificados.push({
-                        dorsal: f.cells[0].innerText,
-                        nombre: f.cells[1].innerText
-                    });
-                }
-            }
-        });
-
-        if (clasificados.length === 0) return alert("Primero debe Calcular Lugares.");
-
-        const { error } = await _supabase
-            .from('eventos')
-            .update({ 
-                orden_backstage: { 
-                    fase: fase.toUpperCase(), 
-                    atletas: clasificados 
-                } 
-            })
-            .eq('id', idEvento);
-
-        if(!error) alert("¡Lista enviada a Backstage exitosamente!");
-        else alert("Error al enviar: " + error.message);
-    }
-
-    async function oficializarYPasar() {
-        calcularFase();
-        const filas = document.querySelectorAll('.fila-atleta');
-        const resultados = Array.from(filas).map(f => ({
-            atleta_id: f.dataset.id,
-            puntos: parseInt(f.querySelector('.cell-total').innerText) || 0,
-            posicion: parseInt(f.querySelector('.cell-posicion').innerText) || 99
-        }));
-
-        const ganador = resultados.reduce((a, b) => a.posicion < b.posicion ? a : b, resultados[0]);
-
-        try {
-            const response = await fetch('/estadisticas/oficializar-absoluto', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ atletaGanadorId: ganador?.atleta_id, idEvento, resultados })
-            });
-            const data = await response.json();
-            alert(data.mensaje);
-        } catch (err) {
-            alert("Error al oficializar el absoluto.");
+document.querySelectorAll('.input-voto').forEach(input => {
+    input.addEventListener('change', async () => {
+        invalidarCalculo();
+        input.classList.remove('border-success', 'border-danger', 'border-3');
+        marcarRepetidos();
+        const valor = Number(input.value);
+        if (!input.value) return;
+        if (!Number.isInteger(valor) || valor < 1 || valor > Number(input.max)) {
+            input.value = '';
+            return alert('La posición debe estar entre 1 y ' + input.max + '.');
         }
-    }
+        const tarea = enviar('/estadisticas/guardar-voto', {
+            eventoCatId: input.dataset.cat, juezId: input.dataset.juez, atletaId: input.dataset.atleta, posicion: valor, fase: 'absoluto',
+            panelId: document.getElementById('selectPanel')?.selectedOptions[0].dataset.id
+        });
+        guardando.add(tarea);
+        try {
+            await tarea;
+            input.classList.add('border-success', 'border-3');
+        } catch (e) {
+            input.classList.add('border-danger', 'border-3');
+            alert('El voto NO se guardó: ' + e.message);
+        } finally {
+            guardando.delete(tarea);
+        }
+    });
+});
 
-    async function enviarPremiacionMC() {
-        const filas = Array.from(document.querySelectorAll('.fila-atleta'));
-        const podio = filas.map(f => ({ 
-            dorsal: f.cells[0].innerText, 
-            nombre: f.cells[1].innerText,
-            posicion: parseInt(f.querySelector('.cell-posicion').innerText)
-        })).sort((a, b) => b.posicion - a.posicion);
+// Misma regla IFBB de services/votingService.js: con 5 o más jueces se quitan los extremos;
+// a igualdad de puntos gana quien tenga más votos en los puestos más altos.
+function calcular() {
+    const lista = filas().map(f => ({ id: f.dataset.id, fila: f, votos: [...f.querySelectorAll('.input-voto')].map(i => Number(i.value)) }));
+    if (!lista[0]?.votos.length) return alert('No hay jueces en el panel.');
+    // Con varios paneles quedan columnas vacías de jueces que no juzgan este absoluto.
+    const activos = lista[0].votos.map((_, j) => j).filter(j => lista.some(x => x.votos[j]));
+    if (!activos.length) return alert('Todavía no hay votos digitados.');
+    if (activos.some(j => lista.some(x => !x.votos[j]))) return alert('Faltan votos: cada juez que participa debe tener una posición para cada atleta.');
+    if (activos.length < lista[0].votos.length && !confirm('Se calculará con ' + activos.length + ' jueces; las columnas vacías no cuentan. ¿Continuar?')) return;
+    lista.forEach(x => x.votos = activos.map(j => x.votos[j]));
+    if (document.querySelector('.input-voto.bg-warning') && !confirm('Hay jueces con posiciones repetidas (en amarillo). ¿Calcular así?')) return;
 
-        await _supabase.from('eventos').update({ resultados_en_vivo: { tipo: 'premiacion', podio } }).eq('id', idEvento);
-        alert("Resultados de premiación enviados al MC.");
+    lista.forEach(x => {
+        const ordenados = [...x.votos].sort((a, b) => a - b);
+        const utiles = ordenados.length >= 5 ? ordenados.slice(1, -1) : ordenados;
+        x.total = utiles.reduce((a, b) => a + b, 0);
+        x.hist = Array.from({ length: 16 }, (_, p) => x.votos.filter(v => v === p).length);
+    });
+    const comparar = (a, b) => {
+        if (a.total !== b.total) return a.total - b.total;
+        for (let p = 1; p <= 15; p++) if (a.hist[p] !== b.hist[p]) return b.hist[p] - a.hist[p];
+        return 0;
+    };
+    lista.sort(comparar);
+    lista.forEach((x, i) => {
+        x.fila.querySelector('.cell-total').textContent = x.total;
+        x.fila.querySelector('.cell-lugar').textContent = (i + 1) + '°';
+    });
+    ordenCalculado = lista.map(x => x.id);
+
+    const select = document.getElementById('selectGanador');
+    select.replaceChildren(...lista.map(x => new Option('#' + x.fila.cells[0].textContent.trim() + ' ' + x.fila.cells[1].firstElementChild.textContent.trim(), x.id)));
+    select.disabled = false;
+    document.getElementById('btnOficializar').disabled = false;
+    document.getElementById('btnPremiar').disabled = true;
+    if (lista.length > 1 && comparar(lista[0], lista[1]) === 0) alert('EMPATE TOTAL en el primer lugar: decide el presidente de mesa y elige al campeón en la lista.');
+}
+
+async function oficializar() {
+    if (guardando.size) return alert('Todavía se están guardando votos. Intenta en unos segundos.');
+    const select = document.getElementById('selectGanador');
+    if (!ordenCalculado || !confirm('¿Oficializar como campeón absoluto a ' + select.selectedOptions[0].text + '?')) return;
+    try {
+        const r = await enviar('/estadisticas/oficializar-absoluto', { ...BASE, competidorId: select.value });
+        document.getElementById('btnPremiar').disabled = false;
+        alert(r.mensaje);
+    } catch (e) {
+        alert('Error: ' + e.message);
     }
+}
+
+async function enviarMC(orden) {
+    try {
+        alert((await enviar('/estadisticas/absoluto-mc', { ...BASE, orden })).mensaje);
+    } catch (e) {
+        alert('Error: ' + e.message);
+    }
+}
+
+function premiar() {
+    const ganador = document.getElementById('selectGanador').value;
+    enviarMC([ganador, ...ordenCalculado.filter(id => id !== ganador)]);
+}
+
+document.getElementById('selectGanador').addEventListener('change', () => { document.getElementById('btnPremiar').disabled = true; });
+document.getElementById('selectPanel')?.addEventListener('change', e => {
+    const url = new URL(window.location.href);
+    url.searchParams.set('panel', e.target.value);
+    window.location.href = url;
+});
+marcarRepetidos();
 </script>
 <%- include("../template/footer") %>

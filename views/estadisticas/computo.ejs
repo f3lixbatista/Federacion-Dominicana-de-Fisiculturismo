@@ -15,7 +15,7 @@
         <div class="d-flex align-items-center gap-3 mb-3 flex-wrap">
             <label class="fw-bold text-secondary mb-0" for="selectCategoria">CATEGORÍA:</label>
             <select id="selectCategoria" class="form-select border-primary fw-bold" style="max-width: 480px;"
-                    onchange="window.location.href = '/estadisticas/mesa-computo/' + this.value">
+                    onchange="window.location.href = '/estadisticas/mesa-computo/' + this.value + '?prefer=<%= panelActivo?.numero || '' %>'">
                 <% if (!categorias.some(c => c.id === catRelId)) { %>
                     <option value="" selected disabled>Elige una categoría…</option>
                 <% } %>
@@ -38,12 +38,19 @@
             </span>
             <h4 class="mb-0 ms-auto fw-bold text-primary">Categoría: <%= categoriaNombre %></h4>
         </div>
-        <div class="d-flex align-items-center gap-3">
-            <label class="fw-bold text-secondary mb-0">PANEL DE JUECES CONFIRMADOS:</label>
-            <select id="selectPanelTrabajo" class="form-select border-warning fw-bold" style="width: 280px;">
-                <option value="" disabled selected>Seleccione panel de jueces...</option>
+        <div class="d-flex align-items-center gap-3 flex-wrap">
+            <label class="fw-bold text-secondary mb-0" for="selectPanelTrabajo">PANEL QUE JUZGA:</label>
+            <select id="selectPanelTrabajo" class="form-select border-warning fw-bold" style="width: 280px;" onchange="cambiarPanel()">
+                <% if (!paneles.length) { %><option value="" disabled selected>No hay paneles con jueces</option><% } %>
+                <% paneles.forEach(p => { %>
+                    <option value="<%= p.id %>" data-numero="<%= p.numero %>" <%= panelActivo && p.id === panelActivo.id ? 'selected' : '' %>>Panel N° <%= p.numero %> (<%= p.jueces.length %> jueces)</option>
+                <% }) %>
             </select>
+            <button type="button" class="btn btn-primary fw-bold" onclick="cambiarPanel()"><i class="fas fa-sync me-1"></i>Traer boletas enviadas</button>
         </div>
+        <% if (votosFuera) { %>
+            <div class="alert alert-warning fw-bold mb-0 mt-3">Hay votos guardados de <%= votosFuera %> juez<%= votosFuera === 1 ? '' : 'es' %> que no está<%= votosFuera === 1 ? '' : 'n' %> en este panel: no se muestran ni cuentan. Verifica que sea el panel correcto.</div>
+        <% } %>
     </div>
 
     <!-- TABLA MAESTRA ESTADÍSTICA (MATRIZ DE VOTOS) -->
@@ -55,8 +62,8 @@
                         <th style="width: 8%;">Dorsal</th>
                         <th class="text-start ps-3" style="width: 25%;">Atleta</th>
                         <!-- Columnas dinámicas para los Jueces (1 al 7 o más) -->
-                        <% jueces.forEach((juez, idx) => { %>
-                            <th>Juez <%= idx + 1 %><br><span class="small opacity-50"><%= juez.nombre.split(' ')[0] %></span></th>
+                        <% jueces.forEach(juez => { %>
+                            <th>Silla <%= juez.silla %><br><span class="small opacity-50"><%= juez.nombre %></span></th>
                         <% }) %>
                         <% if (faseTrabajo === 'final_r2') { %>
                             <th class="table-primary text-primary fw-bold">R1</th>
@@ -143,7 +150,13 @@
     function recargarMesaComputo() {
         const fase    = document.getElementById('selectFase').value;
         const idCatRel = document.getElementById('idCatRel').value;
-        window.location.href = `/estadisticas/mesa-computo/${idCatRel}?fase=${fase}`;
+        window.location.href = `/estadisticas/mesa-computo/${idCatRel}?fase=${fase}&prefer=<%= panelActivo?.numero || '' %>`;
+    }
+
+    function cambiarPanel() {
+        const panel = document.getElementById('selectPanelTrabajo').selectedOptions[0].dataset.numero;
+        const idCatRel = document.getElementById('idCatRel').value;
+        window.location.href = `/estadisticas/mesa-computo/${idCatRel}?fase=${faseTrabajo}&panel=${panel}`;
     }
 
     // ALGORITMO ESTADÍSTICO FDFF (Eliminación de extremos y jerarquía de puestos)
@@ -274,7 +287,8 @@
                         juezId: input.dataset.juezId,
                         atletaId: input.dataset.atletaId,
                         posicion: valor,
-                        fase: document.getElementById('selectFase').value
+                        fase: document.getElementById('selectFase').value,
+                        panelId: document.getElementById('selectPanelTrabajo').value || undefined
                     })
                 });
                 const data = await res.json();
@@ -286,34 +300,6 @@
             }
         });
     });
-
-    // CARGAR PANELES DISPONIBLES AL INICIAR LA PÁGINA
-    async function cargarPanelesDisponibles() {
-        const { data: paneles, error } = await _supabase
-            .from('paneles_jueces')
-            .select('id, numero_panel, cantidad_jueces')
-            .eq('id_evento', idEventoActual)
-            .order('numero_panel', { ascending: true });
-
-        if (error) {
-            console.error('Error cargando paneles:', error.message);
-            return;
-        }
-
-        const selectPanel = document.getElementById('selectPanelTrabajo');
-        selectPanel.innerHTML = '<option value="" disabled selected>Seleccione panel de jueces...</option>';
-
-        if (paneles && paneles.length > 0) {
-            paneles.forEach(panel => {
-                const option = document.createElement('option');
-                option.value = panel.id;
-                option.textContent = `Panel N° ${panel.numero_panel} (${panel.cantidad_jueces} Jueces)`;
-                selectPanel.appendChild(option);
-            });
-        } else {
-            selectPanel.innerHTML += '<option value="" disabled>No hay paneles configurados</option>';
-        }
-    }
 
     // TRANSMITIR JUECES CONFIRMADOS AL MC EN TIEMPO REAL
     async function transmitirJuecesAlMicofono() {
@@ -343,11 +329,6 @@
             alert('❌ Error de conexión con el servidor. Intente nuevamente.');
         }
     }
-
-    // Cargar paneles al inicializar la página
-    window.addEventListener('DOMContentLoaded', () => {
-        cargarPanelesDisponibles();
-    });
 </script>
 
 <%- include("../template/footer") %>

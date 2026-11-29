@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Boleta Absoluto <%= grupo.disciplina %> — <%= evento.nombre %></title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: Arial, sans-serif; font-size: 11pt; color: #111; background: #fff; }
+        .controles { background: #1a1a2e; color: #fff; padding: 12px 20px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+        .controles h5 { flex: 1; font-size: 13pt; }
+        .controles button { padding: 7px 18px; border: none; border-radius: 5px; font-weight: bold; cursor: pointer; background: #28a745; color: #fff; }
+        @media print { .controles { display: none !important; } }
+        .boleta { max-width: 800px; margin: 0 auto; padding: 18px; break-after: page; page-break-after: always; }
+        .boleta:last-child { break-after: auto; page-break-after: auto; }
+        h2 { font-size: 13pt; color: #c00; text-transform: uppercase; text-align: center; }
+        h3 { font-size: 15pt; text-align: center; margin: 6px 0; background: #111; color: #fff; padding: 6px; }
+        p { margin: 6px 0; }
+        table { width: 100%; border-collapse: collapse; margin: 12px 0; }
+        th, td { border: 1px solid #111; padding: 8px; text-align: center; }
+        td.dorsal { font-size: 22pt; font-weight: bold; width: 90px; }
+        td.lugar { width: 140px; height: 54px; }
+        .firma { margin-top: 40px; display: flex; justify-content: space-between; gap: 30px; }
+        .firma div { flex: 1; border-top: 1px solid #111; padding-top: 4px; text-align: center; }
+    </style>
+</head>
+<body>
+<div class="controles">
+    <h5>Boletas de absoluto — <%= grupo.disciplina %> (<%= grupo.modalidad %>)<%= panel ? ' — Panel N° ' + panel.numero : '' %></h5>
+    <button onclick="window.print()">🖨️ Imprimir</button>
+</div>
+<% (jueces.length ? jueces : [null]).forEach(j => { %>
+    <div class="boleta">
+        <h2>Federación Dominicana de Fisiculturismo y Fitness</h2>
+        <p style="text-align:center;"><%= evento.nombre %></p>
+        <h3>ABSOLUTO: <%= grupo.disciplina.toUpperCase() %> (<%= grupo.modalidad %>)</h3>
+        <p><b>Juez:</b> <%= j ? 'Panel ' + panel.numero + ', silla ' + j.silla + ' — ' + j.nombre : '____________________________' %></p>
+        <p>Escriba las posiciones del <b>1</b> al <b><%= grupo.campeones.length %></b>, sin repetir.</p>
+        <table>
+            <thead><tr><th>Dorsal</th><th>Categoría que ganó</th><th>Posición</th></tr></thead>
+            <tbody>
+                <% grupo.campeones.forEach(c => { %>
+                    <tr><td class="dorsal"><%= c.numero_atleta %></td><td><%= c.eventos_categorias.categorias.nombre %></td><td class="lugar"></td></tr>
+                <% }) %>
+            </tbody>
+        </table>
+        <div class="firma"><div>Firma del juez</div><div>Presidente de mesa</div></div>
+    </div>
+<% }) %>
+</body>
+</html>

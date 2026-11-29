@@ -2,6 +2,8 @@ const { supabase, supabaseAdmin } = require('../config/supabase');
 const QRCode = require('qrcode');
 const votingService = require('../services/votingService');
 const { tienePermiso } = require('../services/permisosService');
+const { panelesDelEvento, elegirPanel, votosFueraDelPanel } = require('../services/panelesService');
+const { unirPorDorsal } = require('../services/dorsalService');
 
 const listarEstadisticas = async (req, res) => {
     // Redirigimos a eventos ya que la gestión ahora es por evento individual
@@ -114,12 +116,13 @@ const verMesaComputo = async (req, res) => {
 
         if (errCat) throw errCat;
 
-        const { data: atletas } = await supabaseAdmin
+        const { data: filas } = await supabaseAdmin
             .from('competidores')
             .select('atleta_id, numero_atleta, puntos_totales, atletas(nombre)')
             .eq('evento_cat_id', eventoCatId)
             .eq('estatus_pesaje', 'aprobado')
             .order('numero_atleta', { ascending: true });
+        const atletas = unirPorDorsal(filas);
 
         const { data: categorias, error: errCats } = await supabaseAdmin
             .from('eventos_categorias')
@@ -135,28 +138,32 @@ const verMesaComputo = async (req, res) => {
             faseTrabajo = votingService.resolverFaseAutomatica((atletas || []).length);
         }
 
-        const { data: jueces } = await supabaseAdmin
-            .from('panel_sillas_jueces')
-            .select('numero_silla, profiles(nombre, id), paneles_jueces!inner(id_evento)')
-            .eq('paneles_jueces.id_evento', categoriaRel.evento_id)
-            .order('numero_silla', { ascending: true });
-
         const { data: votosEmitidos } = await supabaseAdmin
             .from('votaciones_jueces')
-            .select('*')
+            .select('atleta_id, juez_id, posicion_asignada, panel_id')
             .eq('evento_cat_id', eventoCatId)
             .eq('fase_competencia', faseTrabajo);
 
+        const paneles = await panelesDelEvento(categoriaRel.evento_id);
+        const panel = elegirPanel(paneles, { pedido: req.query.panel, preferido: req.query.prefer, votos: votosEmitidos || [] });
+
         // Preparar mapa de votos para la vista unificada
         const mapaVotos = {};
-        (atletas || []).forEach(a => mapaVotos[a.atleta_id] = {});
-        (votosEmitidos || []).forEach(v => { if (mapaVotos[v.atleta_id]) mapaVotos[v.atleta_id][v.juez_id] = v.posicion_asignada; });
+        const porIntegrante = {};
+        atletas.forEach(a => {
+            mapaVotos[a.atleta_id] = {};
+            a.miembros.forEach(m => { porIntegrante[m.atleta_id] = mapaVotos[a.atleta_id]; });
+        });
+        (votosEmitidos || []).forEach(v => { if (porIntegrante[v.atleta_id]) porIntegrante[v.atleta_id][v.juez_id] = v.posicion_asignada; });
 
         res.render('estadisticas/computo', {
             eventoId: categoriaRel.evento_id,
             catRelId: eventoCatId,
             categoriaNombre: categoriaRel?.categorias?.nombre,
-            jueces: (jueces || []).map(j => ({ id: j.profiles.id, nombre: j.profiles.nombre })),
+            jueces: panel?.jueces || [],
+            paneles,
+            panelActivo: panel,
+            votosFuera: votosFueraDelPanel(panel, votosEmitidos || []),
             atletas: (atletas || []).map(a => ({ id: a.atleta_id, dorsal: a.numero_atleta, nombre: a.atletas?.nombre || '—', puntos_r1: a.puntos_totales || 0 })),
             mapaVotos,
             faseTrabajo,
@@ -171,7 +178,7 @@ const verMesaComputo = async (req, res) => {
 
 // El voto digitado pasa por el servidor: RLS rechaza la escritura directa del estadístico.
 const guardarVoto = async (req, res) => {
-    const { eventoCatId, juezId, atletaId, posicion, fase } = req.body;
+    const { eventoCatId, juezId, atletaId, posicion, fase, panelId } = req.body;
     const lugar = Number(posicion);
     if (!eventoCatId || !juezId || !atletaId || !Number.isInteger(lugar) || lugar < 1
         || ![...FASES_ORDEN, 'absoluto'].includes(fase)) {
@@ -180,19 +187,29 @@ const guardarVoto = async (req, res) => {
 
     try {
         const { data: competidor, error: errComp } = await supabaseAdmin
-            .from('competidores').select('id_evento')
+            .from('competidores').select('id_evento, numero_atleta')
             .eq('evento_cat_id', eventoCatId).eq('atleta_id', atletaId).limit(1);
         if (errComp) throw errComp;
         if (!competidor.length) return res.status(400).json({ estado: false, mensaje: 'El atleta no está en esta categoría.' });
 
-        const { error } = await supabaseAdmin.from('votaciones_jueces').upsert({
+        let integrantes = [atletaId];
+        if (competidor[0].numero_atleta != null) {
+            const { data: pareja, error: errPareja } = await supabaseAdmin
+                .from('competidores').select('atleta_id')
+                .eq('evento_cat_id', eventoCatId).eq('numero_atleta', competidor[0].numero_atleta);
+            if (errPareja) throw errPareja;
+            integrantes = pareja.map(p => p.atleta_id);
+        }
+
+        const { error } = await supabaseAdmin.from('votaciones_jueces').upsert(integrantes.map(id => ({
             id_evento: competidor[0].id_evento,
             evento_cat_id: eventoCatId,
             juez_id: juezId,
-            atleta_id: atletaId,
+            atleta_id: id,
             posicion_asignada: lugar,
-            fase_competencia: fase
-        }, { onConflict: 'evento_cat_id,juez_id,atleta_id,fase_competencia' });
+            fase_competencia: fase,
+            ...(panelId ? { panel_id: panelId } : {})
+        })), { onConflict: 'evento_cat_id,juez_id,atleta_id,fase_competencia' });
         if (error) throw error;
 
         res.json({ estado: true });
@@ -213,17 +230,20 @@ const oficializarCategoria = async (req, res) => {
     }
 
     try {
-        const updates = resultados.map(resAtleta => 
-            // El Juez Estadístico envía la posición final (sea la sugerida o la manual)
-            supabaseAdmin
+        const { data: filas, error: errFilas } = await supabaseAdmin
+            .from('competidores').select('atleta_id, numero_atleta').eq('evento_cat_id', eventoCatId);
+        if (errFilas) throw errFilas;
+        const dorsalDe = new Map(filas.map(f => [f.atleta_id, f.numero_atleta]));
+
+        // El Juez Estadístico envía la posición final (sea la sugerida o la manual)
+        const updates = resultados.map(resAtleta => {
+            const consulta = supabaseAdmin
                 .from('competidores')
-                .update({ 
-                    posicion_final: resAtleta.posicion, 
-                    puntos_totales: resAtleta.puntos 
-                })
-                .eq('atleta_id', resAtleta.atleta_id)
-                .eq('evento_cat_id', eventoCatId)
-        );
+                .update({ posicion_final: resAtleta.posicion, puntos_totales: resAtleta.puntos })
+                .eq('evento_cat_id', eventoCatId);
+            const dorsal = dorsalDe.get(resAtleta.atleta_id);
+            return dorsal != null ? consulta.eq('numero_atleta', dorsal) : consulta.eq('atleta_id', resAtleta.atleta_id);
+        });
 
         const finalResults = await Promise.all(updates);
         const errors = finalResults.filter(r => r.error);
@@ -278,7 +298,8 @@ const verMesaEstadisticas = async (req, res) => {
             .select('numero_silla, profiles(id, nombre), paneles_jueces!inner(id_evento)')
             .eq('paneles_jueces.id_evento', idEvento)
             .order('numero_silla', { ascending: true });
-        const jueces = (sillasJueces || []).map(s => ({ id: s.profiles?.id, nombre: s.profiles?.nombre || '—' }));
+        // Una columna por juez aunque esté en varios paneles: repetirlo sumaría su voto dos veces.
+        const jueces = [...new Map((sillasJueces || []).map(s => [s.profiles?.id, { id: s.profiles?.id, nombre: s.profiles?.nombre || '—' }])).values()];
 
         const evCatIds = (eventosCategorias || []).map(c => c.id);
 
@@ -306,8 +327,8 @@ const verMesaEstadisticas = async (req, res) => {
         });
 
         const categorias = (eventosCategorias || []).map(ec => {
-            const competidores = (competidoresPorCat[ec.id] || [])
-                .sort((a, b) => (a.numero_atleta || 0) - (b.numero_atleta || 0));
+            const competidores = unirPorDorsal((competidoresPorCat[ec.id] || [])
+                .sort((a, b) => (a.numero_atleta || 0) - (b.numero_atleta || 0)));
             const votos = votosPorCat[ec.id] || [];
             const fasesPresentes = FASES_ORDEN.filter(f => votos.some(v => v.fase_competencia === f));
 
@@ -391,150 +412,6 @@ function prepararPremiacion(resultados) {
     return { lineup, podio };
 }
 
-const verGestionAbsolutos = async (req, res) => {
-    const { idEvento } = req.params;
-    try {
-        const { data: campeones, error } = await supabaseAdmin
-            .from('competidores')
-            .select(`
-                id,
-                numero_atleta,
-                atleta_id,
-                atletas (nombre, preparador_id),
-                eventos_categorias (
-                    id,
-                    categorias (nombre, modalidad, disciplina, division)
-                )
-            `)
-            .eq('id_evento', idEvento)
-            .eq('posicion_final', 1);
-
-        if (error) throw error;
-
-        // Agrupar por disciplina + modalidad.
-        // Solo puede haber absoluto si hay 2+ divisiones distintas con campeón
-        // dentro de la misma disciplina y modalidad.
-        const grupos = {};
-        (campeones || []).forEach(c => {
-            const cat = c.eventos_categorias?.categorias || {};
-            const disc = cat.disciplina || 'Otras';
-            const mod  = (cat.modalidad || 'Senior').toLowerCase();
-            const key  = `${disc}|||${mod}`;
-            if (!grupos[key]) grupos[key] = { disciplina: disc, modalidad: cat.modalidad || 'Senior', campeones: [] };
-            grupos[key].campeones.push(c);
-        });
-
-        // Filtrar: solo grupos con 2+ campeones (= 2+ divisiones con ganador)
-        const absolutos = Object.values(grupos).filter(g => g.campeones.length >= 2);
-
-        res.render('estadisticas/gestion_absolutos', { idEvento, absolutos });
-    } catch (error) {
-        res.status(500).send("Error detectando campeones: " + error.message);
-    }
-};
-
-const imprimirResultadosAbsolutos = async (req, res) => {
-    const { idEvento } = req.params;
-    try {
-        const { data: evento } = await supabaseAdmin
-            .from('eventos')
-            .select('id, nombre, lugar, fecha_inicio')
-            .eq('id', idEvento)
-            .single();
-
-        const { data: campeones, error } = await supabaseAdmin
-            .from('competidores')
-            .select(`
-                id, numero_atleta, es_ganador_absoluto, puntos_totales,
-                atletas (nombre),
-                eventos_categorias ( categorias (nombre, modalidad, disciplina, division) )
-            `)
-            .eq('id_evento', idEvento)
-            .eq('posicion_final', 1);
-
-        if (error) throw error;
-
-        const grupos = {};
-        (campeones || []).forEach(c => {
-            const cat = c.eventos_categorias?.categorias || {};
-            const disc = cat.disciplina || 'Otras';
-            const mod  = (cat.modalidad || 'Senior').toLowerCase();
-            const key  = `${disc}|||${mod}`;
-            if (!grupos[key]) grupos[key] = { disciplina: disc, modalidad: cat.modalidad || 'Senior', campeones: [] };
-            grupos[key].campeones.push({
-                dorsal: c.numero_atleta,
-                nombre: c.atletas?.nombre || 'N/A',
-                categoria: cat.nombre || 'N/A',
-                division: cat.division || '--',
-                esGanadorAbsoluto: !!c.es_ganador_absoluto,
-                puntos: c.puntos_totales || null
-            });
-        });
-
-        const absolutos = Object.values(grupos).filter(g => g.campeones.length >= 2);
-
-        res.render('estadisticas/imprimir_absolutos', { evento, absolutos });
-    } catch (error) {
-        res.status(500).send("Error generando impresión de absolutos: " + error.message);
-    }
-};
-
-const verMesaComputoAbsoluto = async (req, res) => {
-    const { evento, disciplina, modalidad } = req.query;
-    try {
-        const { data: competidores } = await supabaseAdmin
-            .from('competidores')
-            .select('*, atletas(nombre), eventos_categorias(id, categorias(nombre, disciplina, modalidad))')
-            .eq('id_evento', evento)
-            .eq('posicion_final', 1);
-
-        // Filtrar por disciplina y modalidad para no mezclar Senior con Junior o Master
-        const filtrados = (competidores || []).filter(c => {
-            const cat = c.eventos_categorias?.categorias || {};
-            return cat.disciplina === disciplina &&
-                   (cat.modalidad || '').toLowerCase() === (modalidad || '').toLowerCase();
-        });
-
-        const { data: jueces } = await supabaseAdmin
-            .from('panel_sillas_jueces')
-            .select('numero_silla, profiles(nombre, id), paneles_jueces!inner(id_evento)')
-            .eq('paneles_jueces.id_evento', evento)
-            .order('numero_silla', { ascending: true });
-
-        const tituloAbsoluto = `ABSOLUTO: ${disciplina} (${modalidad || 'Senior'})`;
-
-        res.render('estadisticas/nueva_mesa_computo', {
-            catRel: { categorias: { nombre: tituloAbsoluto }, evento_id: evento, orden_secuencia_categoria: 'ABS' },
-            competidores: filtrados,
-            faseTrabajo: 'absoluto',
-            votos: [],
-            jueces: jueces || []
-        });
-    } catch (error) {
-        res.status(500).send(error.message);
-    }
-};
-
-const oficializarAbsoluto = async (req, res) => {
-    const { atletaGanadorId, idEvento, resultados } = req.body;
-    try {
-        await supabaseAdmin
-            .from('competidores')
-            .update({ es_ganador_absoluto: true })
-            .eq('atleta_id', atletaGanadorId)
-            .eq('id_evento', idEvento);
-
-        const updates = (resultados || []).map(resAtleta => 
-            supabaseAdmin.from('competidores').update({ puntos_totales: resAtleta.puntos }).eq('atleta_id', resAtleta.atleta_id).eq('id_evento', idEvento)
-        );
-        await Promise.all(updates);
-
-        res.json({ estado: true, mensaje: "Ganador Absoluto oficializado." });
-    } catch (error) {
-        res.status(500).json({ estado: false, mensaje: error.message });
-    }
-};
-
 const imprimirBoletas = async (req, res) => {
     const { idEvento } = req.params;
     try {
@@ -550,7 +427,7 @@ const imprimirBoletas = async (req, res) => {
         const { data: evento, error: errEv } = await supabaseAdmin
             .from('eventos').select('nombre').eq('id', idEvento).single();
         if (errEv) throw errEv;
-        res.render('estadisticas/print_boletas', { categorias: categorias.filter(c => c.competidores.length), evento });
+        res.render('estadisticas/print_boletas', { categorias: categorias.filter(c => c.competidores.length).map(c => ({ ...c, competidores: unirPorDorsal(c.competidores) })), evento });
     } catch (e) {
         res.redirect('/eventos');
     }
@@ -593,11 +470,13 @@ const verPresidenteMesa = async (req, res) => {
             consenso[v.atleta_id].jueces.push(v.profiles?.nombre || 'Juez');
         });
 
-        const { data: jueces } = await supabaseAdmin
-            .from('panel_sillas_jueces')
-            .select('numero_silla, profiles(id, nombre), paneles_jueces!inner(id_evento)')
-            .eq('paneles_jueces.id_evento', catRel.evento_id)
-            .order('numero_silla', { ascending: true });
+        const { data: votosFase } = await supabaseAdmin
+            .from('votaciones_jueces')
+            .select('juez_id, panel_id')
+            .eq('evento_cat_id', eventoCatId)
+            .eq('fase_competencia', faseActual);
+        const panel = elegirPanel(await panelesDelEvento(catRel.evento_id), { pedido: req.query.panel, votos: votosFase || [] });
+        const jueces = panel?.jueces || [];
 
         res.render('estadisticas/presidente_mesa', {
             catId: eventoCatId,
@@ -614,8 +493,8 @@ const verPresidenteMesa = async (req, res) => {
             faseActual,
             requiereTop5,
             limiteClasificacion,
-            totalJueces: (jueces || []).length,
-            jueces: (jueces || []).map(j => ({ id: j.profiles?.id, nombre: j.profiles?.nombre })),
+            totalJueces: jueces.length,
+            jueces,
             consenso
         });
     } catch (error) {
@@ -711,26 +590,25 @@ const guardarTop5 = async (req, res) => {
 // Mesa de Estadísticas, que las computa desde los votos aunque la categoría
 // aún no se haya oficializado en competidores.posicion_final).
 const _resolverListasClasificados = async (eventoCatId, atletasIdsClasificados, resultados) => {
-    const { data: clasificados } = await supabaseAdmin
+    const { data: filas } = await supabaseAdmin
         .from('competidores')
         .select('atleta_id, numero_atleta, posicion_final, atletas(nombre)')
         .eq('evento_cat_id', eventoCatId)
-        .in('atleta_id', atletasIdsClasificados || [])
         .order('numero_atleta', { ascending: true });
 
+    const elegidos = new Set(atletasIdsClasificados || []);
     const posicionesManual = {};
     (resultados || []).forEach(r => { posicionesManual[r.atleta_id] = r.posicion; });
 
-    const enOrdenDorsal = (clasificados || []).map(c => ({
-        dorsal: c.numero_atleta,
-        nombre: c.atletas?.nombre
-    }));
+    const clasificados = unirPorDorsal(filas).filter(g => g.miembros.some(m => elegidos.has(m.atleta_id)));
+    const ficha = c => ({ dorsal: c.numero_atleta, nombre: c.atletas?.nombre });
 
-    const enOrdenPosicion = [...(clasificados || [])]
-        .map(c => ({ ...c, _pos: posicionesManual[c.atleta_id] ?? c.posicion_final }))
+    const enOrdenDorsal = clasificados.map(ficha);
+    const enOrdenPosicion = clasificados
+        .map(c => ({ ...c, _pos: c.miembros.map(m => posicionesManual[m.atleta_id] ?? m.posicion_final).find(Boolean) }))
         .filter(c => c._pos)
-        .sort((a, b) => (b._pos || 99) - (a._pos || 99))
-        .map(c => ({ dorsal: c.numero_atleta, nombre: c.atletas?.nombre, posicion: c._pos }));
+        .sort((a, b) => b._pos - a._pos)
+        .map(c => ({ ...ficha(c), posicion: c._pos }));
 
     return { enOrdenDorsal, enOrdenPosicion };
 };
@@ -976,10 +854,6 @@ module.exports = {
     guardarVoto,
     oficializarCategoria,
     prepararPremiacion,
-    verGestionAbsolutos,
-    imprimirResultadosAbsolutos,
-    verMesaComputoAbsoluto,
-    oficializarAbsoluto,
     imprimirBoletas,
     verPresidenteMesa,
     verComparacionJuez,

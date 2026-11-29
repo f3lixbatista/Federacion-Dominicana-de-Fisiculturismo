@@ -295,7 +295,7 @@ function recortarEmpate(tablaId, key) {
     const est = _estadoBloques[tablaId];
     const grupo = est.recortesEmpate[key];
     grupo.atletas.forEach(atleta => {
-        const activos = atleta.votos.map((v, i) => ({ v, i })).filter(x => !atleta.eliminado[x.i]);
+        const activos = votosActivos(atleta);
         if (activos.length <= 1) return;
         const valores = activos.map(x => x.v);
         const minV = Math.min(...valores), maxV = Math.max(...valores);

@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { checkPermiso } = require('../middlewares/auth');
 const estadisticasController = require('../controllers/estadisticasController');
+const absolutosController = require('../controllers/absolutosController');
 
 // 1. VISTA PRINCIPAL DE ESTADÍSTICAS (LISTAR CATEGORÍAS/EVENTOS)
 router.get('/', estadisticasController.listarEstadisticas);
@@ -17,10 +18,11 @@ router.post('/guardar-voto', checkPermiso('computo', 'editar'), estadisticasCont
 router.post('/oficializar-categoria', checkPermiso('computo', 'editar'), estadisticasController.oficializarCategoria);
 
 // 7. MESA DE CÓMPUTO ESPECÍFICA PARA ABSOLUTOS
-router.get('/mesa-computo-absoluto', checkPermiso('computo', 'ver'), estadisticasController.verMesaComputoAbsoluto);
+router.get('/mesa-computo-absoluto', checkPermiso('computo', 'ver'), absolutosController.verMesaComputoAbsoluto);
 
 // 8. OFICIALIZAR GANADOR ABSOLUTO (Inyección de puntos a Team)
-router.post('/oficializar-absoluto', checkPermiso('computo', 'editar'), estadisticasController.oficializarAbsoluto);
+router.post('/oficializar-absoluto', checkPermiso('computo', 'editar'), absolutosController.oficializarAbsoluto);
+router.post('/absoluto-mc', checkPermiso('computo', 'editar'), absolutosController.enviarAbsolutoMC);
 
 // 10. PANEL DEL PRESIDENTE DE MESA
 router.get('/presidente-mesa/:eventoCatId', checkPermiso('computo', 'ver'), estadisticasController.verPresidenteMesa);
@@ -53,10 +55,11 @@ router.get('/:id', estadisticasController.verCalculosEvento);
 router.post('/:id/calcular/:catId', checkPermiso('computo', 'editar'), estadisticasController.calcularPosiciones);
 
 // 6. DETECTOR DE CAMPEONES Y GESTIÓN DE ABSOLUTOS
-router.get('/:idEvento/absolutos', checkPermiso('computo', 'editar'), estadisticasController.verGestionAbsolutos);
+router.get('/:idEvento/absolutos', checkPermiso('computo', 'editar'), absolutosController.verGestionAbsolutos);
 
 // IMPRESIÓN OFICIAL DE RESULTADOS DE ABSOLUTOS
-router.get('/:idEvento/imprimir-absolutos', checkPermiso('reportes', 'ver'), estadisticasController.imprimirResultadosAbsolutos);
+router.get('/:idEvento/imprimir-absolutos', checkPermiso('reportes', 'ver'), absolutosController.imprimirResultadosAbsolutos);
+router.get('/:idEvento/boleta-absoluto', checkPermiso('computo', 'ver'), absolutosController.verBoletaAbsoluto);
 
 // MESA DE ESTADÍSTICAS — auditoría de votación por categoría/etapa (solo lectura)
 router.get('/:idEvento/mesa-estadisticas', checkPermiso('computo', 'ver'), estadisticasController.verMesaEstadisticas);
