@@ -5,6 +5,7 @@ const eventosController = require('../controllers/eventosController');
 const estadisticasController = require('../controllers/estadisticasController');
 const programaController = require('../controllers/programaController');
 const boletaController = require('../controllers/boletaController');
+const panelesController = require('../controllers/panelesController');
 const atletasController = require('../controllers/atletasController');
 const multer = require('multer');
 const upload = multer({ storage: multer.memoryStorage() });
@@ -31,6 +32,11 @@ routerEventos.get('/jueces-disponibles', checkPermiso('panel_jueces', 'ver'), as
         res.status(500).json({ ok: false, error: error.message });
     }
 });
+
+// PANELES DE JUECES
+routerEventos.get('/:id/paneles', checkRole(['admin']), panelesController.listarPaneles);
+routerEventos.post('/:id/paneles', checkRole(['admin']), panelesController.crearPanel);
+routerEventos.put('/:id/paneles/:panelId/sillas', checkRole(['admin']), panelesController.guardarSillas);
 
 // DASHBOARD DEL EVENTO
 routerEventos.get('/:id', checkPermiso('eventos', 'ver'), eventosController.verDashboardEvento);

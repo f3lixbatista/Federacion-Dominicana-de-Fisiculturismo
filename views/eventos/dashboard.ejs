@@ -263,12 +263,31 @@
         modalPaneles.show();
     }
 
+    let panelesEvento = [];
+
+    async function enviarPanel(metodo, ruta, cuerpo) {
+        try {
+            const resp = await fetch('/eventos/' + idEventoActual + ruta, {
+                method: metodo,
+                headers: { 'Content-Type': 'application/json' },
+                body: cuerpo ? JSON.stringify(cuerpo) : undefined
+            });
+            if (resp.status === 403) return { ok: false, error: 'Solo el administrador puede configurar paneles de jueces.' };
+            return await resp.json();
+        } catch (e) {
+            return { ok: false, error: 'No se pudo conectar. Recarga la página e intenta de nuevo.' };
+        }
+    }
+
     async function actualizarSelectorPaneles() {
-        const { data: paneles } = await _supabase.from('paneles_jueces').select('*').eq('id_evento', idEventoActual).order('numero_panel');
+        const r = await enviarPanel('GET', '/paneles');
+        if (!r.ok) alert(r.error);
+        panelesEvento = r.paneles || [];
         const select = document.getElementById('selectPanelTrabajo');
         select.innerHTML = '<option value="" disabled selected>Seleccione panel...</option>';
-        
-        paneles.forEach(p => {
+        document.getElementById('contenedorSillasMesa').innerHTML = '';
+
+        panelesEvento.forEach(p => {
             select.innerHTML += `<option value="${p.id}" data-cant="${p.cantidad_jueces}">Panel N° ${p.numero_panel} (${p.cantidad_jueces} Jueces)</option>`;
         });
     }
@@ -278,29 +297,19 @@
         const cant = document.getElementById('cantJuecesNuevo').value;
         if(!num) return alert("Escriba el número del panel.");
 
-        const { error } = await _supabase.from('paneles_jueces').insert({
-            id_evento: idEventoActual,
-            numero_panel: parseInt(num),
-            cantidad_jueces: parseInt(cant)
-        });
-
-        if(error) alert(error.message);
-        else {
-            alert("Panel creado.");
-            await actualizarSelectorPaneles();
-        }
+        const r = await enviarPanel('POST', '/paneles', { numero: parseInt(num), cantidad: parseInt(cant) });
+        if (!r.ok) return alert(r.error);
+        alert("Panel creado.");
+        await actualizarSelectorPaneles();
     }
 
-    async function cargarSillasDelPanel(panelId) {
+    function cargarSillasDelPanel(panelId) {
         const select = document.getElementById('selectPanelTrabajo');
         const cantSillas = parseInt(select.options[select.selectedIndex].dataset.cant);
         const contenedor = document.getElementById('contenedorSillasMesa');
         contenedor.innerHTML = '';
 
-        // Buscar si ya hay jueces sentados en este panel
-        const { data: asignaciones } = await _supabase.from('panel_sillas_jueces').select('*').eq('panel_id', panelId);
-        const mapaSillas = {};
-        asignaciones?.forEach(a => mapaSillas[a.numero_silla] = a.juez_id);
+        const mapaSillas = panelesEvento.find(p => p.id === panelId)?.sillas || {};
 
         for (let i = 1; i <= cantSillas; i++) {
             let opcionesJueces = `<option value="">-- Silla Vacía / Digitalizada Manual --</option>`;
@@ -326,27 +335,16 @@
         const panelId = document.getElementById('selectPanelTrabajo').value;
         if(!panelId) return alert("Seleccione un panel de trabajo.");
 
-        const selectores = document.querySelectorAll('.selector-juez-silla');
-        let inserts = [];
+        const sillas = Array.from(document.querySelectorAll('.selector-juez-silla'))
+            .filter(sel => sel.value)
+            .map(sel => ({ silla: parseInt(sel.dataset.silla), juezId: sel.value }));
+        if (!sillas.length) return alert("Asigne al menos un juez antes de guardar.");
 
-        selectores.forEach(sel => {
-            if(sel.value) {
-                inserts.push({
-                    panel_id: panelId,
-                    juez_id: sel.value,
-                    numero_silla: parseInt(sel.dataset.silla)
-                });
-            }
-        });
-
-        // Borramos la asignación vieja del panel para meter la nueva limpia
-        await _supabase.from('panel_sillas_jueces').delete().eq('panel_id', panelId);
-        
-        if(inserts.length > 0) {
-            const { error } = await _supabase.from('panel_sillas_jueces').insert(inserts);
-            if(error) alert(error.message);
-            else alert("¡Mesa de jueces configurada y guardada con éxito!");
-        }
+        const r = await enviarPanel('PUT', '/paneles/' + panelId + '/sillas', { sillas });
+        if (!r.ok) return alert(r.error);
+        const guardado = panelesEvento.find(p => p.id === panelId);
+        if (guardado) guardado.sillas = Object.fromEntries(sillas.map(s => [s.silla, s.juezId]));
+        alert("¡Mesa de jueces configurada y guardada con éxito!" + (r.presidente ? " La silla " + r.presidente + " es la del Presidente de Mesa." : ""));
     }
 </script>
 

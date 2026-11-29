@@ -541,19 +541,24 @@
         }
     }
 
+    async function enviarPanel(metodo, ruta, cuerpo) {
+        try {
+            const resp = await fetch('/eventos/' + document.getElementById('idEvento').value + ruta, {
+                method: metodo,
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(cuerpo)
+            });
+            if (resp.status === 403) return { ok: false, error: 'Solo el administrador puede configurar paneles de jueces.' };
+            return await resp.json();
+        } catch (e) {
+            return { ok: false, error: 'No se pudo conectar. Recarga la página e intenta de nuevo.' };
+        }
+    }
+
     async function crearPanelUno() {
         const cant = parseInt(document.getElementById('selectCantidadJueces').value);
-        const idEvento = document.getElementById('idEvento').value;
-
-        const { error } = await _supabase.from('paneles_jueces').insert({
-            id_evento: idEvento,
-            numero_panel: 1,
-            cantidad_jueces: cant
-        });
-
-        if (error) return alert(/row-level security/.test(error.message)
-            ? 'Solo el administrador puede crear paneles de jueces.'
-            : 'Error creando el panel: ' + error.message);
+        const r = await enviarPanel('POST', '/paneles', { numero: 1, cantidad: cant });
+        if (!r.ok) return alert(r.error);
         location.reload();
     }
 
@@ -561,29 +566,16 @@
         const panelId = "<%= panelActual ? panelActual.id : '' %>";
         if (!panelId) return alert('Primero cree el panel.');
 
-        const filas = [];
-        document.querySelectorAll('.select-juez').forEach(select => {
-            const juezId = select.value;
-            if (!juezId) return;
-            filas.push({
-                panel_id: panelId,
-                juez_id: juezId,
-                numero_silla: parseInt(select.dataset.silla),
-                es_presidente: select.dataset.esCentro === 'true'
-            });
-        });
+        const sillas = Array.from(document.querySelectorAll('.select-juez'))
+            .filter(select => select.value)
+            .map(select => ({ silla: parseInt(select.dataset.silla), juezId: select.value }));
 
-        if (filas.length === 0) return alert('Asigne al menos un juez antes de guardar.');
+        if (sillas.length === 0) return alert('Asigne al menos un juez antes de guardar.');
 
-        // Reemplazo total del panel para que quede limpio (mismo patrón que el modal de Centro de Mando)
-        await _supabase.from('panel_sillas_jueces').delete().eq('panel_id', panelId);
-        const { error } = await _supabase.from('panel_sillas_jueces').insert(filas);
-
-        if (!error) {
-            alert("Panel de Jueces configurado con éxito. La silla central quedó asignada como Presidente de Mesa.");
-        } else {
-            alert("Error al configurar el panel: " + error.message);
-        }
+        const r = await enviarPanel('PUT', '/paneles/' + panelId + '/sillas', { sillas });
+        alert(r.ok
+            ? "Panel de Jueces configurado con éxito. La silla central quedó asignada como Presidente de Mesa."
+            : r.error);
     }
 
     async function agregarInvitado() {
