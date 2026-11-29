@@ -342,6 +342,23 @@ async function rechazarPagoInsc(competidorId) {
             </div>
         </div>
     </div>
+
+    <!-- Va dentro de #modalInscripcion (no es un segundo modal) para que el foco del modal permita escribir en el buscador -->
+    <div id="panelPareja" style="display:none; position:fixed; inset:0; z-index:5; background:rgba(0,0,0,.55); align-items:center; justify-content:center; padding:16px;">
+        <div class="card shadow-lg w-100" style="max-width:480px;">
+            <div class="card-header bg-primary text-white d-flex justify-content-between align-items-center">
+                <h6 class="mb-0 fw-bold">¿Quién es su pareja?</h6>
+                <button type="button" class="btn-close btn-close-white" onclick="cerrarParejas()"></button>
+            </div>
+            <div class="card-body">
+                <input type="search" id="parejaBuscar" class="form-control mb-2" placeholder="Buscar por nombre o ID" oninput="pintarCandidatos()">
+                <div id="parejaLista" class="list-group mb-3" style="max-height:45vh; overflow-y:auto;"></div>
+                <button type="button" class="btn btn-outline-secondary w-100 fw-bold" onclick="elegirPareja(null)">
+                    Su pareja aún no está inscrita: continuar
+                </button>
+            </div>
+        </div>
+    </div>
 </div>
 
 <!-- SECCIÓN DE INYECCIÓN DE DATOS (Para evitar errores de sintaxis en el editor) -->
@@ -486,6 +503,8 @@ async function abrirModalInscripcion(id, nombre, sexo, fechaNac, estatura, peso,
         // Guardado para poder re-renderizar categorias si el staff corrige peso/estatura
         // en el pesaje (ver _onCambioPesoEstatura).
         _modalCtx = { sexoNormalizado, yaInscritosIds, edad: _edad };
+        _parejas = { ...(ficha.parejas || {}) };
+        cerrarParejas();
 
         renderizarCategorias(sexoNormalizado, yaInscritosIds, _edad, parseFloat(estatura), parseFloat(peso));
 
@@ -637,6 +656,7 @@ async function abrirModalInscripcion(id, nombre, sexo, fechaNac, estatura, peso,
                      data-modalidad="${cat.modalidad || ''}"
                      data-disciplina="${cat.disciplina || ''}"
                      data-division="${cat.division || ''}"
+                     data-parejas="${_esDeParejas(cat)}"
                      data-bloqueo-fisico="${!elegibleFisico}"
                      style="${bloqueado ? 'order:1;' : ''}"
                      id="item-${rel.id}">
@@ -645,7 +665,7 @@ async function abrirModalInscripcion(id, nombre, sexo, fechaNac, estatura, peso,
                                value="${rel.id}" id="check-${rel.id}"
                                ${yaInscrito ? 'checked' : ''}
                                ${bloqueado ? 'disabled' : ''}
-                               onchange="validarAfinidad(this)">
+                               onchange="validarAfinidad(this); alMarcarCategoria(this)">
                         <label class="form-check-label w-100" for="check-${rel.id}">
                             <span class="fw-bold d-block">
                                 ${cat.nombre || 'S/N'}
@@ -654,9 +674,15 @@ async function abrirModalInscripcion(id, nombre, sexo, fechaNac, estatura, peso,
                             <span class="small text-muted">${cat.disciplina || ''} | ${cat.modalidad || ''} | ${cat.division || ''}</span>
                             ${bloqueado ? '<span class="small text-danger d-block fw-bold"><i class="fas fa-ban me-1"></i>No cumple el peso/estatura de esta categoría</span>' : ''}
                         </label>
+                        ${_esDeParejas(cat) ? `
+                        <div id="pareja-${rel.id}" class="small mt-1" style="display:none">
+                            <span class="fw-bold me-2"></span>
+                            <button type="button" class="btn btn-sm btn-outline-primary py-0" onclick="abrirParejas('${rel.id}')">Elegir pareja</button>
+                        </div>` : ''}
                     </div>
                 </div>`;
             contenedor.insertAdjacentHTML('beforeend', item);
+            pintarPareja(rel.id);
         });
 
         // Aplicar reglas de afinidad si ya hay categorías pre-marcadas
@@ -821,6 +847,88 @@ async function abrirModalInscripcion(id, nombre, sexo, fechaNac, estatura, peso,
         calcularCobro();
     }
 
+    // Por categoría: undefined = sin preguntar; null = su pareja aún no está inscrita; {id, nombre} = elegida.
+    let _parejas = {};
+    let _catPareja = null;
+    let _candidatos = [];
+
+    function _esDeParejas(cat) {
+        return /pairs|parejas/i.test(`${cat.disciplina} ${cat.nombre}`);
+    }
+
+    function alMarcarCategoria(cb) {
+        if (cb.closest('.cat-item').dataset.parejas !== 'true') return;
+        if (cb.checked) return abrirParejas(cb.value);
+        delete _parejas[cb.value];
+        pintarPareja(cb.value);
+    }
+
+    function pintarPareja(catId) {
+        const caja = document.getElementById(`pareja-${catId}`);
+        if (!caja) return;
+        const marcada = document.getElementById(`check-${catId}`).checked;
+        caja.style.display = marcada ? 'block' : 'none';
+        const p = _parejas[catId];
+        caja.querySelector('span').textContent = p ? `Pareja: ${p.nombre}` : p === null ? 'Pareja aún no inscrita' : 'Sin pareja elegida';
+        caja.querySelector('button').textContent = p ? 'Cambiar' : 'Elegir pareja';
+    }
+
+    async function abrirParejas(catId) {
+        _catPareja = catId;
+        _candidatos = null;
+        document.getElementById('parejaBuscar').value = '';
+        document.getElementById('panelPareja').style.display = 'flex';
+        pintarCandidatos();
+        const atletaId = document.getElementById('atletaIdIns').value;
+        let lista = false;
+        try {
+            const resp = await fetch(`/inscripcion/candidatos-pareja?atletaId=${atletaId}&eventoId=${configEl.id}&eventoCatId=${catId}`);
+            if (resp.ok && !resp.redirected) lista = await resp.json();
+        } catch (e) {
+            console.error('Error buscando parejas:', e);
+        }
+        if (_catPareja !== catId) return;
+        _candidatos = lista;
+        pintarCandidatos();
+    }
+
+    function pintarCandidatos() {
+        const contenedor = document.getElementById('parejaLista');
+        const aviso = (texto) => {
+            const div = document.createElement('div');
+            div.className = 'list-group-item text-muted small';
+            div.textContent = texto;
+            contenedor.replaceChildren(div);
+        };
+        if (_candidatos === null) return aviso('Buscando…');
+        if (_candidatos === false) return aviso('No se pudo cargar la lista. Cierra esta ventana y vuelve a intentarlo.');
+        if (!_candidatos.length) return aviso('Todavía no hay atletas del sexo opuesto inscritos en esta categoría.');
+
+        const texto = _normDisc(document.getElementById('parejaBuscar').value);
+        const visibles = _candidatos.filter(c => _normDisc(`${c.nombre} ${c.idfdff || ''}`).includes(texto));
+        if (!visibles.length) return aviso('Nadie coincide con la búsqueda.');
+
+        contenedor.replaceChildren(...visibles.map(c => {
+            const boton = document.createElement('button');
+            boton.type = 'button';
+            boton.className = 'list-group-item list-group-item-action';
+            boton.textContent = `${c.nombre} (${c.idfdff || 'sin ID'})` + (c.conOtro ? ` — ahora con ${c.conOtro}` : '');
+            boton.onclick = () => elegirPareja({ id: c.id, nombre: c.nombre });
+            return boton;
+        }));
+    }
+
+    function elegirPareja(pareja) {
+        _parejas[_catPareja] = pareja;
+        pintarPareja(_catPareja);
+        cerrarParejas();
+    }
+
+    function cerrarParejas() {
+        _catPareja = null;
+        document.getElementById('panelPareja').style.display = 'none';
+    }
+
     function liberarFormulario() {
         const todosLosItems = document.querySelectorAll('.cat-item');
         todosLosItems.forEach(item => {
@@ -858,6 +966,16 @@ async function abrirModalInscripcion(id, nombre, sexo, fechaNac, estatura, peso,
             return alert("Debe seleccionar al menos una categoría para oficializar.");
         }
 
+        // Las categorías de parejas que ya venían marcadas (preinscripción web) no disparan la pregunta al abrir.
+        const sinResponder = Array.from(document.querySelectorAll('.cat-item[data-parejas="true"] .check-cat:checked'))
+            .find(cb => _parejas[cb.value] === undefined);
+        if (sinResponder) return abrirParejas(sinResponder.value);
+
+        const parejas = {};
+        categoriasElegidas.forEach(catId => {
+            if (_parejas[catId] !== undefined) parejas[catId] = _parejas[catId]?.id || null;
+        });
+
         const pesoConfirmado = parseFloat(document.getElementById('pesoConfirmadoIns').value) || null;
         const estaturaConfirmada = parseFloat(document.getElementById('estaturaConfirmadaIns').value) || null;
 
@@ -870,6 +988,7 @@ async function abrirModalInscripcion(id, nombre, sexo, fechaNac, estatura, peso,
                     atleta_id: atletaId,
                     id_evento: configEl.id,
                     categoriasElegidas: categoriasElegidas,
+                    parejas,
                     preparador_id: preparadorId,
                     peso: pesoConfirmado,
                     estatura: estaturaConfirmada

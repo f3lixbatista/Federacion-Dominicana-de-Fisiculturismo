@@ -202,17 +202,26 @@ const prepararEventoPage = async (req, res) => {
     }
 };
 
-// En categorias de parejas los dos llevan el mismo dorsal. No se registra quien va con quien: se une
-// el primer hombre inscrito con la primera mujer, el segundo con la segunda, etc.
+// En categorias de parejas los dos llevan el mismo dorsal. Manda la pareja elegida al inscribir
+// (pareja_atleta_id); a quien no la tenga se le une por orden: primer hombre con primera mujer, etc.
 function _gruposDeDorsal(cat, comps) {
     if (!/pairs|parejas/i.test(`${cat.categorias?.disciplina} ${cat.categorias?.nombre}`)) return comps.map(c => [c]);
-    const hombres = comps.filter(c => c.atletas?.sexo === 'M');
-    const mujeres = comps.filter(c => c.atletas?.sexo === 'F');
-    if (!hombres.length || !mujeres.length || hombres.length + mujeres.length !== comps.length) {
-        return comps.reduce((g, c, i) => (i % 2 ? g[g.length - 1].push(c) : g.push([c]), g), []);
+    const porAtleta = new Map(comps.map(c => [c.atleta_id, c]));
+    const enlazados = new Map();
+    for (const c of comps) {
+        const otro = porAtleta.get(c.pareja_atleta_id);
+        if (!otro || otro === c || otro.pareja_atleta_id !== c.atleta_id || enlazados.has(c) || enlazados.has(otro)) continue;
+        const grupo = [c, otro];
+        enlazados.set(c, grupo).set(otro, grupo);
     }
-    const total = Math.max(hombres.length, mujeres.length);
-    return Array.from({ length: total }, (_, i) => [hombres[i], mujeres[i]].filter(Boolean));
+    const sueltos = comps.filter(c => !enlazados.has(c));
+    const hombres = sueltos.filter(c => c.atletas?.sexo === 'M');
+    const mujeres = sueltos.filter(c => c.atletas?.sexo === 'F');
+    const porOrden = hombres.length + mujeres.length !== sueltos.length
+        ? sueltos.reduce((g, c, i) => (i % 2 ? g[g.length - 1].push(c) : g.push([c]), g), [])
+        : Array.from({ length: Math.max(hombres.length, mujeres.length) }, (_, i) => [hombres[i], mujeres[i]].filter(Boolean));
+    const primero = (g) => Math.min(...g.map(c => comps.indexOf(c)));
+    return [...new Set(enlazados.values()), ...porOrden].sort((a, b) => primero(a) - primero(b));
 }
 
 const oficializarPreparacion = async (req, res) => {
@@ -277,7 +286,7 @@ const oficializarPreparacion = async (req, res) => {
             // Una sola query para todos los competidores de todas las categorías
             const { data: todosComps, error: errComps } = await supabaseAdmin
                 .from('competidores')
-                .select('id, evento_cat_id, created_at, atletas(sexo)')
+                .select('id, atleta_id, pareja_atleta_id, evento_cat_id, created_at, atletas(sexo)')
                 .eq('id_evento', eventoId)
                 .eq('estatus_pesaje', 'aprobado')
                 .in('evento_cat_id', catIds)

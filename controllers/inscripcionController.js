@@ -513,6 +513,63 @@ function _erroresFisicos(atleta, cat) {
     return errores;
 }
 
+// competidores.pareja_atleta_id no lleva llave foránea a atletas a propósito: una segunda
+// relación haría ambiguo el `atletas(...)` que usan las demás consultas de competidores.
+async function _guardarParejas(idEvento, atletaId, categorias, parejas) {
+    const fijar = async (valor, filtros) => {
+        let consulta = supabaseAdmin.from('competidores').update({ pareja_atleta_id: valor }).eq('id_evento', idEvento);
+        for (const [columna, dato] of Object.entries(filtros)) consulta = consulta.eq(columna, dato);
+        const { error } = await consulta;
+        if (error) throw error;
+    };
+
+    // Quien estaba enlazado a este atleta en una categoría que dejó, queda libre.
+    const { data: enlazados, error } = await supabaseAdmin.from('competidores')
+        .select('id, evento_cat_id').eq('id_evento', idEvento).eq('pareja_atleta_id', atletaId);
+    if (error) throw error;
+    for (const fila of enlazados) {
+        if (!categorias.includes(fila.evento_cat_id)) await fijar(null, { id: fila.id });
+    }
+
+    for (const [catId, parejaId] of parejas) {
+        for (const id of [atletaId, parejaId].filter(Boolean)) {
+            await fijar(null, { evento_cat_id: catId, pareja_atleta_id: id });
+        }
+        await fijar(parejaId || null, { evento_cat_id: catId, atleta_id: atletaId });
+        if (parejaId) await fijar(atletaId, { evento_cat_id: catId, atleta_id: parejaId });
+    }
+}
+
+const candidatosPareja = async (req, res) => {
+    const { atletaId, eventoId, eventoCatId } = req.query;
+    if (!atletaId || !eventoId || !eventoCatId) return res.status(400).json({ error: 'Faltan parámetros' });
+
+    try {
+        const [{ data: atleta, error: errAtleta }, { data: filas, error }] = await Promise.all([
+            supabaseAdmin.from('atletas').select('sexo').eq('id', atletaId).single(),
+            supabaseAdmin.from('competidores')
+                .select('atleta_id, pareja_atleta_id, atletas(nombre, idfdff, sexo)')
+                .eq('id_evento', eventoId).eq('evento_cat_id', eventoCatId)
+        ]);
+        if (errAtleta || error) throw errAtleta || error;
+
+        const nombres = new Map(filas.map(f => [f.atleta_id, f.atletas?.nombre]));
+        const sexo = (atleta.sexo || '').toUpperCase();
+        res.json(filas
+            .filter(f => f.atleta_id !== atletaId && f.atletas?.sexo && f.atletas.sexo.toUpperCase() !== sexo)
+            .map(f => ({
+                id: f.atleta_id,
+                nombre: f.atletas.nombre,
+                idfdff: f.atletas.idfdff,
+                conOtro: f.pareja_atleta_id && f.pareja_atleta_id !== atletaId ? nombres.get(f.pareja_atleta_id) || null : null
+            }))
+            .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')));
+    } catch (error) {
+        console.error('Error buscando parejas:', error.message);
+        res.status(500).json({ error: error.message });
+    }
+};
+
 const guardarInscripcionAsistida = async (req, res) => {
     const { atleta_id, id_evento, categoriasElegidas, preparador_id, peso, estatura } = req.body;
     const juez_id = res.locals.user?.id;
@@ -558,6 +615,17 @@ const guardarInscripcionAsistida = async (req, res) => {
                 estado: false,
                 mensaje: 'No se puede inscribir — el atleta no cumple los parámetros de:\n' + erroresFisicos.join('\n')
             });
+        }
+
+        const parejas = Object.entries(req.body.parejas || {}).filter(([catId]) => categoriasArray.includes(catId));
+        for (const [catId, parejaId] of parejas) {
+            if (!parejaId) continue;
+            const { data, error } = await supabaseAdmin.from('competidores')
+                .select('id').eq('id_evento', id_evento).eq('evento_cat_id', catId).eq('atleta_id', parejaId).limit(1);
+            if (error) throw error;
+            if (parejaId === atleta_id || !data.length) {
+                return res.status(400).json({ estado: false, mensaje: 'La pareja elegida ya no está inscrita en esa categoría. Vuelve a elegirla.' });
+            }
         }
 
         // La selección marcada REEMPLAZA a la anterior: insertar sin mirar lo que había
@@ -620,6 +688,8 @@ const guardarInscripcionAsistida = async (req, res) => {
             const { error } = await supabaseAdmin.from('competidores').delete().in('id', sobrantes);
             if (error) throw error;
         }
+
+        await _guardarParejas(id_evento, atleta_id, categoriasArray, parejas);
 
         // juez_firma_id no es una columna real de `atletas` (no existe en el esquema y
         // ninguna vista/reporte la lee) — se quitó del update porque una columna
@@ -684,12 +754,23 @@ const fichaAtleta = async (req, res) => {
     if (!atletaId || !eventoId) return res.status(400).json({ error: 'Faltan parámetros' });
 
     try {
-        const [{ data: atleta }, { data: competidores }] = await Promise.all([
+        const [{ data: atleta }, { data: competidores, error: errComp }] = await Promise.all([
             supabaseAdmin.from('atletas').select('preparador_id, sexo, fecha_nacimiento, estatura, peso').eq('id', atletaId).single(),
-            supabaseAdmin.from('competidores').select('evento_cat_id, musica_url').eq('atleta_id', atletaId).eq('id_evento', eventoId)
+            supabaseAdmin.from('competidores').select('evento_cat_id, musica_url, pareja_atleta_id').eq('atleta_id', atletaId).eq('id_evento', eventoId)
         ]);
+        if (errComp) throw errComp;
+
+        const enlazadas = competidores.filter(c => c.pareja_atleta_id);
+        let nombres = new Map();
+        if (enlazadas.length) {
+            const { data, error } = await supabaseAdmin
+                .from('atletas').select('id, nombre').in('id', enlazadas.map(c => c.pareja_atleta_id));
+            if (error) throw error;
+            nombres = new Map(data.map(a => [a.id, a.nombre]));
+        }
 
         res.json({
+            parejas: Object.fromEntries(enlazadas.map(c => [c.evento_cat_id, { id: c.pareja_atleta_id, nombre: nombres.get(c.pareja_atleta_id) || '' }])),
             preparador_id: atleta?.preparador_id || null,
             sexo: atleta?.sexo || null,
             fecha_nacimiento: atleta?.fecha_nacimiento || null,
@@ -1042,6 +1123,7 @@ module.exports = {
     inscribirAtleta,
     subirComprobanteWeb,
     fichaAtleta,
+    candidatosPareja,
     subirMusicaAsistida,
     cerrarInscripcionesWeb,
     descargoAtleta,

@@ -12,6 +12,7 @@ router.post('/cerrar-web', checkPermiso('pesaje', 'editar'), inscripcionControll
 router.post('/asignar-numeros', checkPermiso('pesaje', 'editar'), inscripcionController.asignarNumeros);
 router.post('/guardar-asistida', checkPermiso('pesaje', 'crear'), inscripcionController.guardarInscripcionAsistida);
 router.get('/ficha-atleta', checkPermiso('pesaje', 'ver'), inscripcionController.fichaAtleta);
+router.get('/candidatos-pareja', checkPermiso('pesaje', 'ver'), inscripcionController.candidatosPareja);
 router.post('/subir-musica', checkPermiso('pesaje', 'crear'), upload.single('musica'), inscripcionController.subirMusicaAsistida);
 router.get(['/InscripcionAtleta', '/IscripcionAtleta'], checkRole(['atleta', 'admin']), inscripcionController.inscripcionAtletaPage);
 router.post('/inscribir', checkRole(['atleta', 'admin']), inscripcionController.inscribirAtleta);
