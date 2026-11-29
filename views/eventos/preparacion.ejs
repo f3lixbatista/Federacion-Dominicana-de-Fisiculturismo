@@ -52,57 +52,29 @@
 
         <!-- Vista de Configuración: "El Armado del Panel" -->
         <div class="card shadow-sm border-0 mb-4">
-            <div class="card-header bg-dark text-white fw-bold d-flex justify-content-between align-items-center">
-                <span><i class="fas fa-th me-2"></i> Configuración de Panel de Jueces</span>
-                <% if (panelActual) { %>
-                    <span class="badge bg-warning text-dark">Panel N° 1 — <%= panelActual.cantidad_jueces %> jueces</span>
-                <% } %>
+            <div class="card-header bg-dark text-white fw-bold">
+                <span><i class="fas fa-th me-2"></i> Configuración de Paneles de Jueces</span>
             </div>
             <div class="card-body">
-                <% if (!panelActual) { %>
-                    <p class="text-muted small">Aún no se ha creado el panel principal de este evento. Elija cuántos jueces tendrá la mesa — el juez de la silla central quedará marcado automáticamente como Presidente de Mesa.</p>
-                    <div class="row g-2 align-items-end">
-                        <div class="col-md-8">
-                            <label class="form-label small fw-bold">Cantidad de Jueces en Mesa</label>
-                            <select id="selectCantidadJueces" class="form-select">
-                                <option value="3">3 Jueces</option>
-                                <option value="5">5 Jueces (Mínimo Oficial)</option>
-                                <option value="7" selected>7 Jueces (Campeonatos Nacionales)</option>
-                                <option value="9">9 Jueces (Copas Internacionales)</option>
-                                <option value="11">11 Jueces</option>
-                            </select>
-                        </div>
-                        <div class="col-md-4">
-                            <button type="button" class="btn btn-warning fw-bold w-100" onclick="crearPanelUno()">
-                                <i class="fas fa-plus me-1"></i> Crear Panel
-                            </button>
-                        </div>
+                <p class="text-muted small">La silla central queda como Presidente de Mesa. Un mismo juez puede estar en varios paneles.</p>
+                <div id="listaPaneles"></div>
+                <div class="row g-2 align-items-end border-top pt-3">
+                    <div class="col-md-8">
+                        <label class="form-label small fw-bold" for="selectCantidadJueces">Cantidad de Jueces en Mesa</label>
+                        <select id="selectCantidadJueces" class="form-select">
+                            <option value="3">3 Jueces</option>
+                            <option value="5" selected>5 Jueces (Mínimo Oficial)</option>
+                            <option value="7">7 Jueces (Campeonatos Nacionales)</option>
+                            <option value="9">9 Jueces (Copas Internacionales)</option>
+                            <option value="11">11 Jueces</option>
+                        </select>
                     </div>
-                <% } else {
-                    const _centro = Math.ceil(panelActual.cantidad_jueces / 2);
-                %>
-                    <div class="row text-center mb-4">
-                        <% for(let i=1; i<=panelActual.cantidad_jueces; i++) { const esCentro = (i === _centro); %>
-                            <div class="col">
-                                <div class="p-3 border rounded <%= esCentro ? 'bg-warning bg-opacity-25 border-warning border-2' : 'bg-light' %>">
-                                    <label class="small fw-bold">SILLA <%= i %></label>
-                                    <select class="form-select select-juez" data-silla="<%= i %>" data-es-centro="<%= esCentro %>">
-                                        <option value="">-- Vacío --</option>
-                                        <% juecesDisponibles.forEach(juez => { %>
-                                            <option value="<%= juez.id %>" <%= sillasPanel[i] === juez.id ? 'selected' : '' %>><%= juez.nombre %></option>
-                                        <% }) %>
-                                    </select>
-                                    <div class="mt-2 small fw-bold <%= esCentro ? 'text-warning' : 'text-muted' %>" style="min-height: 1.2em;">
-                                        <% if (esCentro) { %><i class="fas fa-crown"></i> Presidente de Mesa<% } %>
-                                    </div>
-                                </div>
-                            </div>
-                        <% } %>
+                    <div class="col-md-4">
+                        <button type="button" id="btnCrearPanel" class="btn btn-warning fw-bold w-100" onclick="crearPanel()">
+                            <i class="fas fa-plus me-1"></i> Crear Panel
+                        </button>
                     </div>
-                    <button type="button" onclick="guardarPanel()" class="btn btn-primary fw-bold w-100">
-                        <i class="fas fa-save me-2"></i> GUARDAR PANEL Y POSICIONES
-                    </button>
-                <% } %>
+                </div>
             </div>
         </div>
 
@@ -555,28 +527,86 @@
         }
     }
 
-    async function crearPanelUno() {
-        const cant = parseInt(document.getElementById('selectCantidadJueces').value);
-        const r = await enviarPanel('POST', '/paneles', { numero: 1, cantidad: cant });
+    const JUECES_PANEL = <%- JSON.stringify(juecesDisponibles.map(j => ({ id: j.id, nombre: j.nombre }))).replace(/</g, '\\u003c') %>;
+    let ultimoNumeroPanel = 0;
+
+    function elemento(tag, clase, texto) {
+        const nodo = document.createElement(tag);
+        if (clase) nodo.className = clase;
+        if (texto !== undefined) nodo.textContent = texto;
+        return nodo;
+    }
+
+    function agregarTarjetaPanel(panel) {
+        const centro = Math.ceil(panel.cantidad_jueces / 2);
+        const tarjeta = elemento('div', 'border border-dark rounded p-3 mb-3');
+        const cabecera = elemento('div', 'd-flex justify-content-between align-items-center mb-2');
+        const estado = elemento('span', 'badge');
+        const marcar = (guardado) => {
+            estado.className = 'badge ' + (guardado ? 'bg-success' : 'bg-secondary');
+            estado.textContent = guardado ? '✔ Guardado' : 'Sin guardar';
+        };
+        marcar(Object.keys(panel.sillas).length > 0);
+        cabecera.append(elemento('h6', 'fw-bold mb-0', 'Panel N° ' + panel.numero_panel + ' — ' + panel.cantidad_jueces + ' jueces'), estado);
+
+        const fila = elemento('div', 'row text-center g-2 mb-3');
+        const selectores = [];
+        for (let i = 1; i <= panel.cantidad_jueces; i++) {
+            const esCentro = i === centro;
+            const columna = elemento('div', 'col');
+            const caja = elemento('div', 'p-2 border rounded ' + (esCentro ? 'bg-warning bg-opacity-25 border-warning border-2' : 'bg-light'));
+            const select = elemento('select', 'form-select');
+            select.dataset.silla = i;
+            select.add(new Option('-- Vacío --', ''));
+            JUECES_PANEL.forEach(j => select.add(new Option(j.nombre, j.id, false, panel.sillas[i] === j.id)));
+            select.addEventListener('change', () => marcar(false));
+            selectores.push(select);
+            caja.append(elemento('label', 'small fw-bold', 'SILLA ' + i), select,
+                elemento('div', 'mt-2 small fw-bold', esCentro ? '👑 Presidente de Mesa' : ' '));
+            columna.append(caja);
+            fila.append(columna);
+        }
+
+        const boton = elemento('button', 'btn btn-primary fw-bold w-100', 'GUARDAR PANEL N° ' + panel.numero_panel);
+        boton.type = 'button';
+        boton.addEventListener('click', async () => {
+            const sillas = selectores.filter(s => s.value).map(s => ({ silla: Number(s.dataset.silla), juezId: s.value }));
+            if (!sillas.length) return alert('Asigne al menos un juez antes de guardar.');
+            boton.disabled = true;
+            const r = await enviarPanel('PUT', '/paneles/' + panel.id + '/sillas', { sillas });
+            boton.disabled = false;
+            if (!r.ok) return alert(r.error);
+            marcar(true);
+            alert('Panel N° ' + panel.numero_panel + ' guardado.');
+        });
+
+        tarjeta.append(cabecera, fila, boton);
+        document.getElementById('listaPaneles').append(tarjeta);
+        ultimoNumeroPanel = Math.max(ultimoNumeroPanel, panel.numero_panel);
+        return tarjeta;
+    }
+
+    async function cargarPaneles() {
+        const r = await enviarPanel('GET', '/paneles');
         if (!r.ok) return alert(r.error);
-        location.reload();
+        r.paneles.forEach(agregarTarjetaPanel);
     }
 
-    async function guardarPanel() {
-        const panelId = "<%= panelActual ? panelActual.id : '' %>";
-        if (!panelId) return alert('Primero cree el panel.');
-
-        const sillas = Array.from(document.querySelectorAll('.select-juez'))
-            .filter(select => select.value)
-            .map(select => ({ silla: parseInt(select.dataset.silla), juezId: select.value }));
-
-        if (sillas.length === 0) return alert('Asigne al menos un juez antes de guardar.');
-
-        const r = await enviarPanel('PUT', '/paneles/' + panelId + '/sillas', { sillas });
-        alert(r.ok
-            ? "Panel de Jueces configurado con éxito. La silla central quedó asignada como Presidente de Mesa."
-            : r.error);
+    // Solo agrega la tarjeta nueva: lo elegido y aún sin guardar en los otros paneles no se pierde.
+    async function crearPanel() {
+        const boton = document.getElementById('btnCrearPanel');
+        const numero = ultimoNumeroPanel + 1;
+        const cantidad = Number(document.getElementById('selectCantidadJueces').value);
+        boton.disabled = true;
+        const creado = await enviarPanel('POST', '/paneles', { numero, cantidad });
+        const lista = creado.ok ? await enviarPanel('GET', '/paneles') : creado;
+        boton.disabled = false;
+        if (!lista.ok) return alert(lista.error);
+        const nuevo = lista.paneles.find(p => p.numero_panel === numero);
+        if (nuevo) agregarTarjetaPanel(nuevo).scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
+
+    cargarPaneles();
 
     async function agregarInvitado() {
         const idEvento = document.getElementById('idEvento').value;
