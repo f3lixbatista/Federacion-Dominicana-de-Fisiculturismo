@@ -5,7 +5,6 @@ const webpush = require('web-push'); // Import web-push
 const { z } = require('zod');
 const votingService = require('../services/votingService');
 const XLSX = require('xlsx');
-const { listarJuecesDePanel } = require('../services/funcionesService');
 const { invalidarPrefijo } = require('../services/cache');
 
 // Esquema para validar la creación de un evento
@@ -82,6 +81,9 @@ const listarEventos = async (req, res) => {
     }
 };
 
+// Oficializar reasigna dorsales y fija el orden de salida: solo antes de que empiece el show.
+const ESTADOS_OFICIALIZABLES = ['inscripcion', 'pesaje'];
+
 const prepararEventoPage = async (req, res) => {
     const eventoId = req.params.id;
 
@@ -89,43 +91,22 @@ const prepararEventoPage = async (req, res) => {
         // Paralelizar las queries independientes
         const [
             { data: evento, error: eventoError },
-            { data: jueces, error: errJueces },
-            { data: relaciones, error: errRel },
-            { data: panelUno }
+            { data: relaciones, error: errRel }
         ] = await Promise.all([
             supabaseAdmin.from('eventos')
                 .select('id, nombre, estado')
                 .eq('id', eventoId)
                 .single(),
 
-            listarJuecesDePanel().then(data => ({ data })).catch(error => ({ error })),
-
             supabaseAdmin.from('eventos_categorias')
                 .select(`id, orden_secuencia_categoria, estatus_logistica,
                     categorias ( id, nombre, modalidad, sexo, disciplina, division )`)
                 .eq('evento_id', eventoId)
-                .order('orden_secuencia_categoria', { ascending: true }),
-
-            supabaseAdmin.from('paneles_jueces')
-                .select('id, cantidad_jueces')
-                .eq('id_evento', eventoId)
-                .eq('numero_panel', 1)
-                .maybeSingle()
+                .order('orden_secuencia_categoria', { ascending: true })
         ]);
 
         if (eventoError || !evento) throw eventoError || new Error('Evento no encontrado');
-        if (errJueces) throw errJueces;
         if (errRel) throw errRel;
-
-        // Sillas ya asignadas del panel 1 (si existe), para precargar los selects
-        let sillasPanel = {};
-        if (panelUno) {
-            const { data: sillas } = await supabaseAdmin
-                .from('panel_sillas_jueces')
-                .select('numero_silla, juez_id')
-                .eq('panel_id', panelUno.id);
-            (sillas || []).forEach(s => { sillasPanel[s.numero_silla] = s.juez_id; });
-        }
 
         const relIds = (relaciones || []).map(r => r.id);
         
@@ -176,20 +157,11 @@ const prepararEventoPage = async (req, res) => {
             });
         }
 
-        const { data: actividadesDB } = await supabaseAdmin
-            .from('programa_actividades')
-            .select('id, tipo, descripcion, orden_secuencia')
-            .eq('evento_id', eventoId)
-            .order('orden_secuencia', { ascending: true });
-
         res.render('eventos/preparacion', {
             eventoId,
             arrayCategorias,
-            actividades: actividadesDB || [],
             evento,
-            juecesDisponibles: jueces || [],
-            panelActual: panelUno || null,
-            sillasPanel
+            puedeOficializar: ESTADOS_OFICIALIZABLES.includes(evento.estado)
         });
     } catch (error) {
         console.error('Error en preparación de evento:', error.message || error);
@@ -220,25 +192,32 @@ function _gruposDeDorsal(cat, comps) {
 }
 
 const oficializarPreparacion = async (req, res) => {
-    const { eventoId, logistica, actividades } = req.body;
+    const { eventoId, logistica } = req.body;
 
     if (!eventoId || !Array.isArray(logistica) || logistica.length === 0) {
         return res.status(400).json({ estado: false, mensaje: 'Información logística incompleta.' });
     }
 
-    const todosOrdenes = [
-        ...logistica.map(item => Number(item.orden) || 0),
-        ...(Array.isArray(actividades) ? actividades.map(a => Number(a.orden) || 0) : [])
-    ];
+    const todosOrdenes = logistica.map(item => Number(item.orden) || 0);
     const ordenesDuplicados = [...new Set(todosOrdenes.filter((v, i, arr) => arr.indexOf(v) !== i))];
     if (ordenesDuplicados.length > 0) {
         return res.status(400).json({
             estado: false,
-            mensaje: `Números de orden duplicados: ${ordenesDuplicados.sort((a, b) => a - b).join(', ')}. Cada categoría y actividad debe tener un número de orden único.`
+            mensaje: `Números de orden duplicados: ${ordenesDuplicados.sort((a, b) => a - b).join(', ')}. Cada categoría debe tener un número de orden único.`
         });
     }
 
     try {
+        const { data: previo, error: errPrevio } = await supabaseAdmin
+            .from('eventos').select('estado, cronograma_mc').eq('id', eventoId).single();
+        if (errPrevio || !previo) return res.status(404).json({ estado: false, mensaje: 'Evento no encontrado.' });
+        if (!ESTADOS_OFICIALIZABLES.includes(previo.estado)) {
+            return res.status(409).json({
+                estado: false,
+                mensaje: `Este evento ya fue oficializado (estado: ${previo.estado}). Volver a oficializar reasignaría los dorsales y desordenaría el programa.`
+            });
+        }
+
         // 1. Procesar fusiones y actualizaciones en paralelo
         const promesasLogistica = logistica.map(item => {
             const updates = [
@@ -321,39 +300,22 @@ const oficializarPreparacion = async (req, res) => {
             .update({ estado: 'en_progreso' })
             .eq('id', eventoId);
 
-        // 4. Guardar actividades del programa (reemplazo total si se envían)
-        if (Array.isArray(actividades)) {
-            await supabaseAdmin.from('programa_actividades').delete().eq('evento_id', eventoId);
-            if (actividades.length > 0) {
-                await supabaseAdmin.from('programa_actividades').insert(
-                    actividades.map(a => ({
-                        evento_id: eventoId,
-                        tipo: a.tipo || 'otro',
-                        descripcion: a.descripcion || '',
-                        orden_secuencia: Number(a.orden) || 0
-                    }))
-                );
-            }
+        // 4. Programa inicial para Backstage y Monitor MC. Las actividades y fases se arman en el editor
+        // de Programa General: si ya hay un programa con fases guardado ahí, no se pisa.
+        const programaPrevio = Array.isArray(previo.cronograma_mc) ? previo.cronograma_mc : [];
+        if (!programaPrevio.some(b => b.fase)) {
+            const bloquesCategoria = logistica
+                .filter(item => ['abierta activa', 'abierta exhibicion', 'exhibicion'].includes(item.estatus))
+                .map(item => ({
+                    tipo: 'Categoría',
+                    nombre: item.nombre || 'Categoría',
+                    orden: Number(item.orden) || 0,
+                    evento_cat_id: item.evento_cat_id
+                }));
+            const actividadesPrevias = programaPrevio.filter(b => b.tipo !== 'Categoría');
+            const cronogramaMc = [...bloquesCategoria, ...actividadesPrevias].sort((a, b) => a.orden - b.orden);
+            await supabaseAdmin.from('eventos').update({ cronograma_mc: cronogramaMc }).eq('id', eventoId);
         }
-
-        // 5. Publicar el guion unificado (categorías + actividades) para Backstage y Monitor MC
-        const TIPO_DISPLAY_MC = { premiacion: 'Premiación', receso: 'Receso', protocolo: 'Protocolo', apertura: 'Apertura', otro: 'Actividad' };
-        const bloquesCategoria = logistica
-            .filter(item => ['abierta activa', 'abierta exhibicion', 'exhibicion'].includes(item.estatus))
-            .map(item => ({
-                tipo: 'Categoría',
-                nombre: item.nombre || 'Categoría',
-                orden: Number(item.orden) || 0,
-                evento_cat_id: item.evento_cat_id
-            }));
-        const bloquesActividad = (Array.isArray(actividades) ? actividades : []).map(a => ({
-            tipo: TIPO_DISPLAY_MC[a.tipo] || 'Actividad',
-            nombre: a.descripcion || '',
-            orden: Number(a.orden) || 0
-        }));
-        const cronogramaMc = [...bloquesCategoria, ...bloquesActividad].sort((a, b) => a.orden - b.orden);
-
-        await supabaseAdmin.from('eventos').update({ cronograma_mc: cronogramaMc }).eq('id', eventoId);
 
         res.json({ estado: true, mensaje: 'Listados reestructurados y dorsales asignados con éxito.' });
     } catch (error) {
@@ -1642,26 +1604,21 @@ const _construirPrograma = async (eventoId) => {
     return { evento, programa, juecesPanel, invitados: invitadosDB || [] };
 };
 
+// Un solo documento: con listado de atletas (Programa Oficial) o sin él con ?atletas=0 (Programa General).
 const verProgramaOficial = async (req, res) => {
     try {
         const datos = await _construirPrograma(req.params.id);
         if (!datos) return res.status(404).send('Evento no encontrado.');
-        res.render('eventos/programa_oficial', { ...datos, resumido: false });
+        res.render('eventos/programa_oficial', { ...datos, resumido: req.query.atletas === '0' });
     } catch (e) {
         console.error('Error en Programa Oficial:', e.message);
         res.status(500).send('Error: ' + e.message);
     }
 };
 
-const verProgramaResumido = async (req, res) => {
-    try {
-        const datos = await _construirPrograma(req.params.id);
-        if (!datos) return res.status(404).send('Evento no encontrado.');
-        res.render('eventos/programa_oficial', { ...datos, resumido: true });
-    } catch (e) {
-        console.error('Error en Programa Resumido:', e.message);
-        res.status(500).send('Error: ' + e.message);
-    }
+// Enlace anterior, ya impreso o compartido: lleva al documento único sin atletas.
+const verProgramaResumido = (req, res) => {
+    res.redirect(`/eventos/${encodeURIComponent(req.params.id)}/programa-oficial?atletas=0`);
 };
 
 module.exports = {

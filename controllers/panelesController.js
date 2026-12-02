@@ -10,6 +10,22 @@ const fallo = (res, error, donde) => {
     res.status(500).json({ ok: false, error: 'No se pudo completar: ' + error.message });
 };
 
+// Página única para armar los paneles y sus sillas, disponible en cualquier estado del evento
+// (un juez puede cambiar en pleno show, y la Preparación ya no se puede reabrir).
+const verPaginaPaneles = async (req, res) => {
+    try {
+        const [{ data: evento, error }, jueces] = await Promise.all([
+            supabaseAdmin.from('eventos').select('id, nombre, estado').eq('id', req.params.id).single(),
+            listarJuecesDePanel()
+        ]);
+        if (error || !evento) return res.redirect('/eventos');
+        res.render('eventos/paneles_jueces', { evento, juecesDisponibles: jueces });
+    } catch (error) {
+        console.error('Error en la página de paneles:', error.message);
+        res.status(500).send('No se pudo cargar la página de jueces y paneles.');
+    }
+};
+
 const listarPaneles = async (req, res) => {
     try {
         const { data: paneles, error } = await supabaseAdmin
@@ -80,4 +96,4 @@ const guardarSillas = async (req, res) => {
     }
 };
 
-module.exports = { listarPaneles, crearPanel, guardarSillas };
+module.exports = { verPaginaPaneles, listarPaneles, crearPanel, guardarSillas };

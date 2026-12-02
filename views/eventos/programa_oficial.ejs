@@ -16,6 +16,9 @@
         .controles button { padding: 7px 18px; border: none; border-radius: 5px; font-size: 10pt; cursor: pointer; font-weight: bold; }
         .btn-imprimir { background: #28a745; color: #fff; }
         .btn-cerrar   { background: #6c757d; color: #fff; }
+        .selector-atletas { display: inline-flex; border: 1px solid #5a5a7a; border-radius: 5px; overflow: hidden; }
+        .selector-atletas a { padding: 7px 14px; font-size: 10pt; font-weight: bold; color: #cfd0e6; text-decoration: none; }
+        .selector-atletas a.activo { background: #fff; color: #1a1a2e; }
         @media print { .controles { display: none !important; } }
 
         .documento { max-width: 900px; margin: 0 auto; padding: 14px 18px; }
@@ -76,6 +79,10 @@
 
 <div class="controles">
     <h5><%= resumido ? '📄 Programa General' : '📋 Programa Oficial' %> del Evento — <%= evento.nombre %></h5>
+    <div class="selector-atletas" role="group" aria-label="Listado de atletas">
+        <a href="?atletas=1" class="<%= resumido ? '' : 'activo' %>">Con atletas</a>
+        <a href="?atletas=0" class="<%= resumido ? 'activo' : '' %>">Sin atletas</a>
+    </div>
     <button class="btn-imprimir" onclick="window.print()">🖨️ Imprimir</button>
     <button class="btn-cerrar" onclick="window.close()">✕ Cerrar</button>
 </div>

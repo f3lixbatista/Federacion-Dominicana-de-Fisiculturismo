@@ -162,14 +162,19 @@
                                 <a href="/inscripcion?evento=<%= evento.id %>" class="btn btn-outline-danger w-100 mb-2 fw-bold text-dark">
                                     <i class="fas fa-user-plus"></i> INSCRIPCIÓN ASISTIDA
                                 </a>
-                                <button class="btn btn-dark fw-bold w-100 mb-2" onclick="abrirConfiguracionPaneles()">
-                                    <i class="fas fa-users-cog text-warning"></i> CONFIGURAR PANELES DE JUECES
-                                </button>
+                                <% if (user.role === 'admin') { %>
+                                <a href="/eventos/<%= evento.id %>/jueces" class="btn btn-dark fw-bold w-100 mb-2">
+                                    <i class="fas fa-users-cog text-warning"></i> JUECES Y PANELES
+                                </a>
+                                <% } %>
                                 <a href="/eventos/preparacion-evento/<%= evento.id %>" class="btn btn-warning w-100 mb-2 fw-bold text-dark">
-                                    <i class="fas fa-user-plus"></i> PREPARACIÓN DE EVENTO
+                                    <i class="fas fa-sort-numeric-down"></i> ORDEN DE SALIDA Y DORSALES
+                                </a>
+                                <a href="/eventos/<%= evento.id %>/programa" class="btn btn-outline-danger w-100 mb-2 fw-bold text-dark">
+                                    <i class="fas fa-list-ol"></i> PROGRAMA DEL EVENTO
                                 </a>
                                 <a href="/eventos/<%= evento.id %>/monitor-mc" class="btn btn-outline-warning text-dark w-100">
-                                    <i class="fas fa-tasks"></i> PROGRAMA DE COMPETENCIA
+                                    <i class="fas fa-tasks"></i> MONITOR MC (TARIMA)
                                 </a>
                             </div>
                         <% } %>
@@ -197,162 +202,12 @@
     </div>
 </div>
 
-<!-- MODAL: GESTIÓN DE PANELES Y SILLAS -->
-<div class="modal fade" id="modalPanelesJueces" tabindex="-1" data-bs-backdrop="static">
-    <div class="modal-dialog modal-lg modal-dialog-centered">
-        <div class="modal-content border-0 shadow-lg" style="border-radius: 15px;">
-            <div class="modal-header bg-dark text-white py-3">
-                <h5 class="modal-title fw-bold"><i class="fas fa-gavel text-warning"></i> Configuración de Paneles de Jueces</h5>
-                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
-            </div>
-            <div class="modal-body p-4">
-                <!-- FORMULARIO 1: CREAR NUEVO PANEL -->
-                <div class="bg-light p-3 rounded mb-4 border">
-                    <h6 class="fw-bold text-secondary mb-2">Crear o Añadir Nuevo Panel</h6>
-                    <div class="row g-2 align-items-end">
-                        <div class="col-md-4">
-                            <label class="form-label small fw-bold">Número de Panel</label>
-                            <input type="number" id="numPanelNuevo" class="form-control form-control-sm" placeholder="Ej: 1" min="1">
-                        </div>
-                        <div class="col-md-5">
-                            <label class="form-label small fw-bold">Cantidad de Jueces en Mesa</label>
-                            <select id="cantJuecesNuevo" class="form-select form-select-sm">
-                                <option value="5">5 Jueces (Mínimo Oficial)</option>
-                                <option value="7">7 Jueces (Campeonatos Nacionales)</option>
-                                <option value="9">9 Jueces (Copas Internacionales)</option>
-                            </select>
-                        </div>
-                        <div class="col-md-3">
-                            <button type="button" onclick="crearPanelEstructura()" class="btn btn-primary btn-sm w-100 fw-bold">Crear Panel</button>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- SELECTOR DE VISUALIZACIÓN / INTERRUPTOR DE PANEL ACTIVO -->
-                <div class="mb-3 d-flex align-items-center gap-2">
-                    <label class="fw-bold text-dark mb-0">PANEL DE JUECES A ASIGNAR / TRABAJAR:</label>
-                    <select id="selectPanelTrabajo" class="form-select form-select-sm border-primary fw-bold text-primary" style="width: 180px;" onchange="cargarSillasDelPanel(this.value)">
-                        <!-- Se llena vía JS -->
-                    </select>
-                </div>
-
-                <!-- CONTENEDOR DINÁMICO DE SILLAS -->
-                <div id="contenedorSillasMesa" class="row g-2 mt-2">
-                    <!-- Se inyectan las sillas (Silla 1, Silla 2...) según la cantidad de jueces configurada -->
-                </div>
-            </div>
-            <div class="modal-footer bg-light py-2">
-                <button type="button" class="btn btn-secondary btn-sm fw-bold" data-bs-dismiss="modal">Cerrar Ventana</button>
-                <button type="button" class="btn btn-success btn-sm fw-bold px-4" onclick="guardarAsignacionSillas()">GUARDAR CONFIGURACIÓN</button>
-            </div>
-        </div>
-    </div>
-</div>
-
 <script src="/js/supabase.js"></script>
 <script>
     const _token = "<%= ACCESS_TOKEN || '' %>";
     window._supabase = supabase.createClient("<%= SUPABASE_URL %>", "<%= SUPABASE_ANON_KEY %>", {
         global: { headers: _token ? { Authorization: `Bearer ${_token}` } : {} }
     });
-    const modalPaneles = new bootstrap.Modal(document.getElementById('modalPanelesJueces'));
-    let listaJuecesFDFF = []; // Arreglo de jueces traídos de profiles para los selectores
-    const idEventoActual = "<%= evento.id %>";
-
-    async function abrirConfiguracionPaneles() {
-        // 1. Traer las personas marcadas como juez (Equipo del evento)
-        const respuesta = await fetch('/eventos/jueces-disponibles');
-        const resultado = respuesta.ok ? await respuesta.json() : null;
-        listaJuecesFDFF = resultado?.jueces || [];
-
-        // 2. Traer los paneles ya creados para este evento
-        await actualizarSelectorPaneles();
-        modalPaneles.show();
-    }
-
-    let panelesEvento = [];
-
-    async function enviarPanel(metodo, ruta, cuerpo) {
-        try {
-            const resp = await fetch('/eventos/' + idEventoActual + ruta, {
-                method: metodo,
-                headers: { 'Content-Type': 'application/json' },
-                body: cuerpo ? JSON.stringify(cuerpo) : undefined
-            });
-            if (resp.status === 403) return { ok: false, error: 'Solo el administrador puede configurar paneles de jueces.' };
-            return await resp.json();
-        } catch (e) {
-            return { ok: false, error: 'No se pudo conectar. Recarga la página e intenta de nuevo.' };
-        }
-    }
-
-    async function actualizarSelectorPaneles() {
-        const r = await enviarPanel('GET', '/paneles');
-        if (!r.ok) alert(r.error);
-        panelesEvento = r.paneles || [];
-        const select = document.getElementById('selectPanelTrabajo');
-        select.innerHTML = '<option value="" disabled selected>Seleccione panel...</option>';
-        document.getElementById('contenedorSillasMesa').innerHTML = '';
-
-        panelesEvento.forEach(p => {
-            select.innerHTML += `<option value="${p.id}" data-cant="${p.cantidad_jueces}">Panel N° ${p.numero_panel} (${p.cantidad_jueces} Jueces)</option>`;
-        });
-    }
-
-    async function crearPanelEstructura() {
-        const num = document.getElementById('numPanelNuevo').value;
-        const cant = document.getElementById('cantJuecesNuevo').value;
-        if(!num) return alert("Escriba el número del panel.");
-
-        const r = await enviarPanel('POST', '/paneles', { numero: parseInt(num), cantidad: parseInt(cant) });
-        if (!r.ok) return alert(r.error);
-        alert("Panel creado.");
-        await actualizarSelectorPaneles();
-    }
-
-    function cargarSillasDelPanel(panelId) {
-        const select = document.getElementById('selectPanelTrabajo');
-        const cantSillas = parseInt(select.options[select.selectedIndex].dataset.cant);
-        const contenedor = document.getElementById('contenedorSillasMesa');
-        contenedor.innerHTML = '';
-
-        const mapaSillas = panelesEvento.find(p => p.id === panelId)?.sillas || {};
-
-        for (let i = 1; i <= cantSillas; i++) {
-            let opcionesJueces = `<option value="">-- Silla Vacía / Digitalizada Manual --</option>`;
-            listaJuecesFDFF.forEach(j => {
-                const seleccionado = mapaSillas[i] === j.id ? 'selected' : '';
-                opcionesJueces += `<option value="${j.id}" ${seleccionado}>${j.nombre}</option>`;
-            });
-
-            const htmlSilla = `
-                <div class="col-md-6 mb-2">
-                    <div class="input-group input-group-sm">
-                        <span class="input-group-text bg-dark text-white fw-bold" style="width: 80px;">Silla ${i}</span>
-                        <select class="form-select selector-juez-silla" data-silla="${i}">
-                            ${opcionesJueces}
-                        </select>
-                    </div>
-                </div>`;
-            contenedor.insertAdjacentHTML('beforeend', htmlSilla);
-        }
-    }
-
-    async function guardarAsignacionSillas() {
-        const panelId = document.getElementById('selectPanelTrabajo').value;
-        if(!panelId) return alert("Seleccione un panel de trabajo.");
-
-        const sillas = Array.from(document.querySelectorAll('.selector-juez-silla'))
-            .filter(sel => sel.value)
-            .map(sel => ({ silla: parseInt(sel.dataset.silla), juezId: sel.value }));
-        if (!sillas.length) return alert("Asigne al menos un juez antes de guardar.");
-
-        const r = await enviarPanel('PUT', '/paneles/' + panelId + '/sillas', { sillas });
-        if (!r.ok) return alert(r.error);
-        const guardado = panelesEvento.find(p => p.id === panelId);
-        if (guardado) guardado.sillas = Object.fromEntries(sillas.map(s => [s.silla, s.juezId]));
-        alert("¡Mesa de jueces configurada y guardada con éxito!" + (r.presidente ? " La silla " + r.presidente + " es la del Presidente de Mesa." : ""));
-    }
 </script>
 
 <script>

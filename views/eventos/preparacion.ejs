@@ -1,111 +1,35 @@
-<%- include("../template/cabecera", {tituloWeb: "Preparación de Evento"}) %>
+<%- include("../template/cabecera", {tituloWeb: "Orden de Salida y Dorsales"}) %>
 
 <div class="container my-5">
     <div class="d-flex justify-content-between align-items-center mb-4">
         <div>
-            <h1 class="fw-bold text-dark"><i class="fas fa-cogs text-primary"></i> Preparación de Evento</h1>
-            <p class="text-muted mb-0">Gestione el cuórum, fusiones y defina el Orden de Salida oficial.</p>
+            <h1 class="fw-bold text-dark"><i class="fas fa-cogs text-primary"></i> Orden de Salida y Dorsales</h1>
+            <p class="text-muted mb-0">Defina el orden de salida, ejecute las fusiones y asigne los dorsales. Los jueces se configuran en <a href="/eventos/<%= eventoId %>/jueces">Jueces y Paneles</a> y las actividades en <a href="/eventos/<%= eventoId %>/programa">Programa del Evento</a>.</p>
         </div>
         <a href="/eventos/<%= eventoId %>" class="btn btn-outline-secondary fw-bold">
             <i class="fas fa-arrow-left"></i> Volver al Panel
         </a>
     </div>
 
+    <% if (!puedeOficializar) { %>
+    <div class="alert alert-info fw-bold shadow-sm d-flex align-items-center mb-4" role="alert">
+        <i class="fas fa-lock fa-lg me-3"></i>
+        <div>
+            Este evento ya fue oficializado (estado: <%= evento.estado %>).
+            <div class="fw-normal small">El orden de salida y los dorsales quedaron fijados y esta página es solo de consulta. Para ajustar el programa use «Programa del Evento».</div>
+        </div>
+    </div>
+    <% } %>
+
     <!-- FORMULARIO MAESTRO DE LOGÍSTICA -->
     <form id="formOficializarEvento">
         <input type="hidden" id="idEvento" value="<%= eventoId %>">
 
-        <!-- PANEL: AGREGAR ACTIVIDAD AL PROGRAMA -->
-        <div class="card p-4 shadow-sm mb-4 border-2 border-warning">
-            <h4 class="fw-bold text-dark mb-1"><i class="fas fa-calendar-plus text-warning"></i> Agregar Actividad al Programa</h4>
-            <p class="text-muted small mb-3">Intercale premiaciones, recesos y otros bloques entre las categorías — se agregan al final del programa y luego se arrastran (⣿) o se les escribe el número de orden deseado.</p>
-            <div class="row g-2 align-items-end">
-                <div class="col-md-3">
-                    <label class="form-label small fw-bold">Tipo de Actividad</label>
-                    <select id="selectTipoActividad" class="form-select form-select-sm border-warning fw-bold">
-                        <option value="premiacion">🏆 Premiación</option>
-                        <option value="receso">⏱️ Receso</option>
-                        <option value="protocolo">🎙️ Protocolo</option>
-                        <option value="apertura">🎊 Apertura / Cierre</option>
-                        <option value="otro">📋 Otra actividad</option>
-                    </select>
-                </div>
-                <div class="col-md-7">
-                    <label class="form-label small fw-bold">Descripción</label>
-                    <input type="text" id="inputDescActividad" class="form-control form-control-sm"
-                           placeholder="Ej: Premiación bloque femenino, Receso 15 min..." maxlength="120">
-                </div>
-                <div class="col-md-2">
-                    <button type="button" class="btn btn-warning fw-bold w-100 btn-sm" onclick="agregarActividadAlPrograma()">
-                        <i class="fas fa-plus me-1"></i> Agregar
-                    </button>
-                </div>
-            </div>
-            <div class="mt-2">
-                <button type="button" class="btn btn-outline-secondary btn-sm me-1" onclick="quickActividad('premiacion','Ceremonia de Premiación')">🏆 Premiación rápida</button>
-                <button type="button" class="btn btn-outline-info btn-sm me-1" onclick="quickActividad('receso','Receso de 15 minutos')">⏱️ Receso</button>
-                <button type="button" class="btn btn-outline-dark btn-sm me-1" onclick="quickActividad('protocolo','Oración de Inicio')">🎙️ Oración</button>
-                <button type="button" class="btn btn-outline-dark btn-sm me-1" onclick="quickActividad('protocolo','Himno Nacional')">🎙️ Himno</button>
-                <button type="button" class="btn btn-outline-success btn-sm" onclick="quickActividad('apertura','Palabras de Apertura')">🎊 Apertura</button>
-            </div>
-        </div>
+        <% let _catIdx = 0; %>
 
-        <!-- Vista de Configuración: "El Armado del Panel" -->
-        <div class="card shadow-sm border-0 mb-4">
-            <div class="card-header bg-dark text-white fw-bold">
-                <span><i class="fas fa-th me-2"></i> Configuración de Paneles de Jueces</span>
-            </div>
-            <div class="card-body">
-                <p class="text-muted small">La silla central queda como Presidente de Mesa. Un mismo juez puede estar en varios paneles.</p>
-                <div id="listaPaneles"></div>
-                <div class="row g-2 align-items-end border-top pt-3">
-                    <div class="col-md-8">
-                        <label class="form-label small fw-bold" for="selectCantidadJueces">Cantidad de Jueces en Mesa</label>
-                        <select id="selectCantidadJueces" class="form-select">
-                            <option value="3">3 Jueces</option>
-                            <option value="5" selected>5 Jueces (Mínimo Oficial)</option>
-                            <option value="7">7 Jueces (Campeonatos Nacionales)</option>
-                            <option value="9">9 Jueces (Copas Internacionales)</option>
-                            <option value="11">11 Jueces</option>
-                        </select>
-                    </div>
-                    <div class="col-md-4">
-                        <button type="button" id="btnCrearPanel" class="btn btn-warning fw-bold w-100" onclick="crearPanel()">
-                            <i class="fas fa-plus me-1"></i> Crear Panel
-                        </button>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <%
-        // Unificar categorías y actividades en una sola lista ordenada
-        const _todosItems = [
-            ...(arrayCategorias || []).map((c, i) => ({
-                _tipo: 'categoria',
-                _orden: c.orden_secuencia_categoria || (i + 1),
-                _data: c
-            })),
-            ...(actividades || []).map(a => ({
-                _tipo: 'actividad',
-                _orden: a.orden_secuencia || 0,
-                _data: a
-            }))
-        ].sort((a, b) => a._orden - b._orden);
-        const _tipoMeta = {
-            premiacion: { icon: 'fa-trophy',     cls: 'warning',   emoji: '🏆', label: 'Premiación'  },
-            receso:     { icon: 'fa-clock',      cls: 'info',      emoji: '⏱️', label: 'Receso'      },
-            protocolo:  { icon: 'fa-microphone', cls: 'secondary', emoji: '🎙️', label: 'Protocolo'   },
-            apertura:   { icon: 'fa-star',       cls: 'success',   emoji: '🎊', label: 'Apertura'    },
-            otro:       { icon: 'fa-list',       cls: 'dark',      emoji: '📋', label: 'Actividad'   }
-        };
-        let _catIdx = 0;
-        %>
-
+        <fieldset <%= puedeOficializar ? '' : 'disabled' %> class="border-0 p-0 m-0">
         <div id="listaPrograma">
-        <% _todosItems.forEach(item => { %>
-
-            <% if (item._tipo === 'categoria') { const catRel = item._data; _catIdx++; %>
+        <% arrayCategorias.forEach(catRel => { _catIdx++; %>
             <div class="card mb-3 shadow-sm border-2 cat-container-box programa-item" id="card-<%= catRel.id %>"
                  data-modalidad="<%= catRel.categorias?.modalidad || 'N/A' %>"
                  data-sexo="<%= catRel.categorias?.sexo || 'N/A' %>"
@@ -160,41 +84,21 @@
                     </table>
                 </div>
             </div>
-
-            <% } else { const act = item._data; const meta = _tipoMeta[act.tipo] || _tipoMeta['otro']; %>
-            <div class="card mb-3 shadow-sm border-2 border-<%= meta.cls %> actividad-card programa-item"
-                 data-actividad-id="<%= act.id %>" data-tipo="<%= act.tipo %>">
-                <div class="card-header bg-<%= meta.cls %> bg-opacity-10 p-3 d-flex justify-content-between align-items-center">
-                    <div class="d-flex align-items-center gap-2 flex-wrap">
-                        <i class="fas fa-grip-vertical text-muted drag-handle" draggable="true" title="Arrastrar para reordenar" style="cursor:grab;"></i>
-                        <label class="fw-bold text-secondary small">ORDEN:</label>
-                        <input type="number" class="form-control form-control-sm text-center fw-bold border-<%= meta.cls %> input-orden-act"
-                               style="width: 70px;" value="<%= act.orden_secuencia %>" min="1">
-                        <span class="badge bg-<%= meta.cls %> <%= meta.cls === 'warning' || meta.cls === 'info' ? 'text-dark' : '' %> px-2">
-                            <%= meta.emoji %> <%= meta.label %>
-                        </span>
-                        <input type="text" class="form-control form-control-sm input-desc-act"
-                               style="max-width: 380px;" value="<%= act.descripcion %>" placeholder="Descripción de la actividad">
-                    </div>
-                    <button type="button" class="btn btn-sm btn-outline-danger" onclick="eliminarActividadCard(this)">
-                        <i class="fas fa-trash-alt"></i>
-                    </button>
-                </div>
-            </div>
-            <% } %>
-
         <% }) %>
         </div>
-        <!-- #listaPrograma: contenedor único y reordenable (categorías + actividades) -->
+        <!-- #listaPrograma: contenedor reordenable de categorías -->
+        </fieldset>
 
         <!-- BOTÓN DE CIERRE -->
+        <% if (puedeOficializar) { %>
         <div class="card p-4 border-primary bg-light shadow-sm text-center mb-5">
             <h4 class="fw-bold text-primary mb-2"><i class="fas fa-lock"></i> Sello y Cierre de Logística</h4>
-            <p class="text-muted small">Al presionar el botón se reordenará el evento, se ejecutarán las fusiones y el sistema asignará el <b>Dorsal Automático Correlativo</b> a los atletas aptos.</p>
+            <p class="text-muted small">Al presionar el botón se reordenará el evento, se ejecutarán las fusiones y el sistema asignará el <b>Dorsal Automático Correlativo</b> a los atletas aptos. Solo se puede hacer una vez, antes de que empiece el show.</p>
             <button type="button" onclick="procesarOficializacion()" class="btn btn-primary btn-lg fw-bold px-5 py-3 shadow">
                 OFICIALIZAR LISTADOS Y GENERAR DORSALES
             </button>
         </div>
+        <% } %>
     </form>
 </div>
 
@@ -299,61 +203,6 @@
         modalFusionObj.hide();
     }
 
-    const _TIPO_META = {
-        premiacion: { cls: 'warning',   emoji: '🏆', label: 'Premiación'  },
-        receso:     { cls: 'info',      emoji: '⏱️', label: 'Receso'      },
-        protocolo:  { cls: 'secondary', emoji: '🎙️', label: 'Protocolo'   },
-        apertura:   { cls: 'success',   emoji: '🎊', label: 'Apertura'    },
-        otro:       { cls: 'dark',      emoji: '📋', label: 'Actividad'   }
-    };
-
-    function agregarActividadAlPrograma() {
-        const tipo  = document.getElementById('selectTipoActividad').value;
-        const desc  = document.getElementById('inputDescActividad').value.trim();
-        if (!desc) return alert('Escriba una descripción para la actividad.');
-        _crearCardActividad(tipo, desc, null, null);
-        document.getElementById('inputDescActividad').value = '';
-    }
-
-    function quickActividad(tipo, desc) {
-        document.getElementById('selectTipoActividad').value = tipo;
-        document.getElementById('inputDescActividad').value  = desc;
-        document.getElementById('inputDescActividad').focus();
-    }
-
-    function _crearCardActividad(tipo, desc, orden, actividadId) {
-        const meta    = _TIPO_META[tipo] || _TIPO_META['otro'];
-        const txtBadge = (meta.cls === 'warning' || meta.cls === 'info') ? 'text-dark' : '';
-        const card = document.createElement('div');
-        card.className = `card mb-3 shadow-sm border-2 border-${meta.cls} actividad-card programa-item`;
-        card.dataset.actividadId = actividadId || '';
-        card.dataset.tipo = tipo;
-        card.innerHTML = `
-            <div class="card-header bg-${meta.cls} bg-opacity-10 p-3 d-flex justify-content-between align-items-center">
-                <div class="d-flex align-items-center gap-2 flex-wrap">
-                    <i class="fas fa-grip-vertical text-muted drag-handle" draggable="true" title="Arrastrar para reordenar" style="cursor:grab;"></i>
-                    <label class="fw-bold text-secondary small">ORDEN:</label>
-                    <input type="number" class="form-control form-control-sm text-center fw-bold border-${meta.cls} input-orden-act"
-                           style="width:70px;" value="${orden || 0}" min="1">
-                    <span class="badge bg-${meta.cls} ${txtBadge} px-2">${meta.emoji} ${meta.label}</span>
-                    <input type="text" class="form-control form-control-sm input-desc-act"
-                           style="max-width:380px;" value="${desc}" placeholder="Descripción de la actividad">
-                </div>
-                <button type="button" class="btn btn-sm btn-outline-danger" onclick="eliminarActividadCard(this)">
-                    <i class="fas fa-trash-alt"></i>
-                </button>
-            </div>`;
-        document.getElementById('listaPrograma').appendChild(card);
-        renumerarPrograma();
-        card.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
-
-    function eliminarActividadCard(btn) {
-        if (!confirm('¿Eliminar esta actividad del programa?')) return;
-        btn.closest('.actividad-card').remove();
-        renumerarPrograma();
-    }
-
     // ── Reordenamiento por posición: arrastrar o escribir un número mueve la tarjeta ──
     // El número de orden siempre se deriva de la posición en la lista, nunca se asigna
     // suelto — por eso no pueden existir duplicados una vez armada la lista.
@@ -363,7 +212,7 @@
 
     function renumerarPrograma() {
         _itemsPrograma().forEach((item, i) => {
-            const input = item.querySelector('.input-orden, .input-orden-act');
+            const input = item.querySelector('.input-orden');
             if (input) input.value = i + 1;
         });
     }
@@ -394,7 +243,7 @@
 
     function _onCambioOrden(e) {
         const input = e.target;
-        if (!input.matches('.input-orden, .input-orden-act')) return;
+        if (!input.matches('.input-orden')) return;
         const item = input.closest('.programa-item');
         const items = _itemsPrograma();
         const total = items.length;
@@ -436,27 +285,17 @@
             });
         });
 
-        // Actividades (existentes en DOM + nuevas)
-        const dataActividades = [];
-        document.querySelectorAll('.actividad-card').forEach(card => {
-            dataActividades.push({
-                tipo: card.dataset.tipo || 'otro',
-                descripcion: card.querySelector('.input-desc-act')?.value || '',
-                orden: parseInt(card.querySelector('.input-orden-act')?.value) || 0
-            });
-        });
-
         try {
             const res = await fetch('/eventos/preparacion/oficializar', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ eventoId: idEvento, logistica: dataLogistica, actividades: dataActividades })
+                body: JSON.stringify({ eventoId: idEvento, logistica: dataLogistica })
             });
 
             const result = await res.json();
             if (result.estado) {
-                alert("¡Fase completada! Dorsales generados y listados publicados en cartelera web.");
-                window.location.href = `/eventos/${idEvento}`;
+                alert("¡Fase completada! Dorsales generados. Ahora arme el programa del evento.");
+                window.location.href = `/eventos/${idEvento}/programa`;
             } else {
                 alert("Error: " + result.mensaje);
             }
@@ -465,100 +304,6 @@
         }
     }
 
-    async function enviarPanel(metodo, ruta, cuerpo) {
-        try {
-            const resp = await fetch('/eventos/' + document.getElementById('idEvento').value + ruta, {
-                method: metodo,
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(cuerpo)
-            });
-            if (resp.status === 403) return { ok: false, error: 'Solo el administrador puede configurar paneles de jueces.' };
-            return await resp.json();
-        } catch (e) {
-            return { ok: false, error: 'No se pudo conectar. Recarga la página e intenta de nuevo.' };
-        }
-    }
-
-    const JUECES_PANEL = <%- JSON.stringify(juecesDisponibles.map(j => ({ id: j.id, nombre: j.nombre }))).replace(/</g, '\\u003c') %>;
-    let ultimoNumeroPanel = 0;
-
-    function elemento(tag, clase, texto) {
-        const nodo = document.createElement(tag);
-        if (clase) nodo.className = clase;
-        if (texto !== undefined) nodo.textContent = texto;
-        return nodo;
-    }
-
-    function agregarTarjetaPanel(panel) {
-        const centro = Math.ceil(panel.cantidad_jueces / 2);
-        const tarjeta = elemento('div', 'border border-dark rounded p-3 mb-3');
-        const cabecera = elemento('div', 'd-flex justify-content-between align-items-center mb-2');
-        const estado = elemento('span', 'badge');
-        const marcar = (guardado) => {
-            estado.className = 'badge ' + (guardado ? 'bg-success' : 'bg-secondary');
-            estado.textContent = guardado ? '✔ Guardado' : 'Sin guardar';
-        };
-        marcar(Object.keys(panel.sillas).length > 0);
-        cabecera.append(elemento('h6', 'fw-bold mb-0', 'Panel N° ' + panel.numero_panel + ' — ' + panel.cantidad_jueces + ' jueces'), estado);
-
-        const fila = elemento('div', 'row text-center g-2 mb-3');
-        const selectores = [];
-        for (let i = 1; i <= panel.cantidad_jueces; i++) {
-            const esCentro = i === centro;
-            const columna = elemento('div', 'col');
-            const caja = elemento('div', 'p-2 border rounded ' + (esCentro ? 'bg-warning bg-opacity-25 border-warning border-2' : 'bg-light'));
-            const select = elemento('select', 'form-select');
-            select.dataset.silla = i;
-            select.add(new Option('-- Vacío --', ''));
-            JUECES_PANEL.forEach(j => select.add(new Option(j.nombre, j.id, false, panel.sillas[i] === j.id)));
-            select.addEventListener('change', () => marcar(false));
-            selectores.push(select);
-            caja.append(elemento('label', 'small fw-bold', 'SILLA ' + i), select,
-                elemento('div', 'mt-2 small fw-bold', esCentro ? '👑 Presidente de Mesa' : ' '));
-            columna.append(caja);
-            fila.append(columna);
-        }
-
-        const boton = elemento('button', 'btn btn-primary fw-bold w-100', 'GUARDAR PANEL N° ' + panel.numero_panel);
-        boton.type = 'button';
-        boton.addEventListener('click', async () => {
-            const sillas = selectores.filter(s => s.value).map(s => ({ silla: Number(s.dataset.silla), juezId: s.value }));
-            if (!sillas.length) return alert('Asigne al menos un juez antes de guardar.');
-            boton.disabled = true;
-            const r = await enviarPanel('PUT', '/paneles/' + panel.id + '/sillas', { sillas });
-            boton.disabled = false;
-            if (!r.ok) return alert(r.error);
-            marcar(true);
-            alert('Panel N° ' + panel.numero_panel + ' guardado.');
-        });
-
-        tarjeta.append(cabecera, fila, boton);
-        document.getElementById('listaPaneles').append(tarjeta);
-        ultimoNumeroPanel = Math.max(ultimoNumeroPanel, panel.numero_panel);
-        return tarjeta;
-    }
-
-    async function cargarPaneles() {
-        const r = await enviarPanel('GET', '/paneles');
-        if (!r.ok) return alert(r.error);
-        r.paneles.forEach(agregarTarjetaPanel);
-    }
-
-    // Solo agrega la tarjeta nueva: lo elegido y aún sin guardar en los otros paneles no se pierde.
-    async function crearPanel() {
-        const boton = document.getElementById('btnCrearPanel');
-        const numero = ultimoNumeroPanel + 1;
-        const cantidad = Number(document.getElementById('selectCantidadJueces').value);
-        boton.disabled = true;
-        const creado = await enviarPanel('POST', '/paneles', { numero, cantidad });
-        const lista = creado.ok ? await enviarPanel('GET', '/paneles') : creado;
-        boton.disabled = false;
-        if (!lista.ok) return alert(lista.error);
-        const nuevo = lista.paneles.find(p => p.numero_panel === numero);
-        if (nuevo) agregarTarjetaPanel(nuevo).scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
-
-    cargarPaneles();
 </script>
 
 <%- include("../template/footer") %>

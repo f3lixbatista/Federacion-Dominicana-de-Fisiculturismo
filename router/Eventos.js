@@ -36,6 +36,7 @@ routerEventos.get('/jueces-disponibles', checkPermiso('panel_jueces', 'ver'), as
 });
 
 // PANELES DE JUECES
+routerEventos.get('/:id/jueces', checkRole(['admin']), panelesController.verPaginaPaneles);
 routerEventos.get('/:id/paneles', checkRole(['admin']), panelesController.listarPaneles);
 routerEventos.post('/:id/paneles', checkRole(['admin']), panelesController.crearPanel);
 routerEventos.put('/:id/paneles/:panelId/sillas', checkRole(['admin']), panelesController.guardarSillas);

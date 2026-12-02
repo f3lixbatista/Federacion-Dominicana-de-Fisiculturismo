@@ -218,7 +218,7 @@ costo_primera_cat, costo_adicional, costo_oferta_primera, costo_oferta_adicional
 fecha_limite_oferta, fecha_inicio, lugar, cronograma_mc (jsonb), resultados_en_vivo (jsonb),
 cola_estadisticas_pendiente (jsonb), orden_backstage (jsonb), ...
 ```
-- `cronograma_mc` (jsonb): arreglo de bloques `{tipo, nombre, orden, evento_cat_id?}` con categorías activas + actividades intercaladas, en orden. Lo escribe `oficializarPreparacion` y lo consumen `monitor_mc.ejs` y `backstage.ejs` (sección "Programa Oficial"). Antes del 2026-07-30 esta columna existía pero nunca se poblaba — las vistas la esperaban vacía para siempre.
+- `cronograma_mc` (jsonb): arreglo de bloques `{tipo, nombre, orden, evento_cat_id?}` con categorías activas + actividades intercaladas, en orden. Lo escribe el editor de Programa General (`programaController.guardarPrograma`, con `fase`/`round` por bloque) y, como programa inicial, `oficializarPreparacion` — que **no lo reescribe si ya hay un programa con `fase` guardado**. Lo consumen `monitor_mc.ejs`, `backstage.ejs` y el documento `/eventos/:id/programa-oficial`. Antes del 2026-07-30 esta columna existía pero nunca se poblaba — las vistas la esperaban vacía para siempre.
 - `resultados_en_vivo` (jsonb): canal en tiempo real que consume `monitor_mc.ejs` (suscripción realtime de Supabase sobre `UPDATE` en `eventos`). Se sobreescribe completo en cada envío — no es un historial, es "lo último que se le mandó al MC". `tipo_alerta` distingue el escenario a renderizar: `presentacion_jueces` | `clasificados` (categoría única, con `atletas`/`atletas_posicion`) | `top5_comparacion` | `cola_resultados` (tanda de varias categorías, ver abajo).
 - `cola_estadisticas_pendiente` (jsonb, migración `011_cola_resultados_estadisticas.sql`, 2026-08-05): staging de resultados finales agregados desde Mesa de Estadísticas ("Agregar a la cola" por categoría) que TODAVÍA NO son visibles para el MC. El botón global "ENVIAR COLA DE RESULTADOS" mueve todo lo acumulado aquí hacia `resultados_en_vivo` (con `tipo_alerta: 'cola_resultados'`, `cola: [...]`, `indice: 0`) y vacía esta columna. Pensado para agrupar varios podios finales y anunciarlos juntos en el momento de "premiación" del programa del evento, en vez de interrumpir el show por cada categoría.
 - `orden_backstage` (jsonb): lista de próximos dorsales a llamar a escena, consumida por `backstage.ejs`. La escribe `enviarClasificadosMC` — desde 2026-08-05 **solo** para fases `eliminatoria`/`semifinal` (una final ya no tiene próxima ronda que anunciar por Backstage, solo el MC anuncia el podio vía `resultados_en_vivo`).
@@ -252,9 +252,7 @@ id, nombre_completo, gimnasio_labora, estatus_afiliacion (pendiente|habilitado),
 id, id_evento, numero_panel (integer), cantidad_jueces (integer), created_at
 ```
 - Un evento puede tener varios paneles (numero_panel 1, 2, 3...). El **panel 1** es la mesa principal (la que genera el Presidente de Mesa).
-- Se crea/gestiona desde dos lugares que escriben a la misma tabla — no son sistemas distintos, son dos puntos de entrada:
-  - `views/eventos/dashboard.ejs` (modal "Configuración de Paneles de Jueces"): crea/edita **cualquier panel** (1, 2, 3...), pensado para logística general y jueces de relevo.
-  - `views/eventos/preparacion.ejs` (tarjeta "Configuración de Panel de Jueces"): solo crea/edita el **panel 1**, con la regla del Presidente de Mesa aplicada automáticamente (ver abajo).
+- Se gestiona desde **una sola página**: `/eventos/:id/jueces` («Jueces y Paneles», `views/eventos/paneles_jueces.ejs`, `panelesController.verPaginaPaneles`, solo rol `admin`). Crea y edita cualquier panel (1, 2, 3...) y está disponible en cualquier estado del evento, también en pleno show (cambio de un juez). Antes existían dos puntos de entrada duplicados (modal del dashboard y tarjeta de Preparación); se eliminaron el 2026-12-02. Los endpoints JSON siguen siendo `GET/POST /eventos/:id/paneles` y `PUT /eventos/:id/paneles/:panelId/sillas` (`panelesController`, solo admin).
 
 ### `panel_sillas_jueces`
 ```
@@ -266,7 +264,7 @@ id, panel_id (FK → paneles_jueces.id), juez_id (FK → profiles.id), numero_si
 ```
 id, evento_id, tipo (premiacion|receso|protocolo|apertura|otro), descripcion, orden_secuencia (integer)
 ```
-- Actividades intercaladas entre categorías en el programa del evento (premiaciones, recesos, protocolo, apertura). Se define en `preparacion.ejs` junto con el orden de las categorías.
+- Actividades intercaladas entre categorías en el programa del evento (premiaciones, recesos, protocolo, apertura). **Tabla en desuso desde el 2026-12-02**: Preparación ya no lee ni escribe actividades; se arman en el editor de Programa General (`/eventos/:id/programa`) y viven dentro de `eventos.cronograma_mc`.
 
 ### `programa_invitados`
 ```
@@ -414,13 +412,13 @@ El Presidente de Mesa **siempre** es el juez sentado en la silla central del pan
 | 9 | 5 |
 | 11 | 6 |
 
-Fórmula: `silla_presidente = Math.ceil(cantidad_jueces / 2)`. Se calcula en `views/eventos/preparacion.ejs` (tarjeta "Configuración de Panel de Jueces") — no hay radio/checkbox manual para elegir presidente, es automático y no se puede sobreescribir. Al guardar, `guardarPanel()` marca `es_presidente = true` solo para la silla central.
+Fórmula: `silla_presidente = Math.ceil(cantidad_jueces / 2)`. Se muestra en `views/eventos/paneles_jueces.ejs` y se aplica en el servidor (`panelesController.guardarSillas`) — no hay radio/checkbox manual para elegir presidente, es automático y no se puede sobreescribir. Al guardar se marca `es_presidente = true` solo para la silla central.
 
-### Programa Oficial vs Programa Resumido
-Dos documentos imprimibles generados desde el mismo dato (`eventos.cronograma_mc` + roster de jueces/invitados), servidos por `_construirPrograma()` en `eventosController.js`:
-- **Programa Oficial** (`/eventos/:id/programa-oficial`): incluye tabla de atletas (nombre, ciudad, team, dorsal) por cada categoría.
-- **Programa Resumido** (`/eventos/:id/programa-resumido`): mismo guion (categorías + actividades + roster de jueces/staff/patrocinadores/personalidades) pero **sin** la tabla de atletas — solo nombre de categoría y conteo/rango de dorsales.
-- Ambos requieren que el evento ya haya sido oficializado (`cronograma_mc` poblado) y usan el permiso `programa`/`ver` (incluye admin, ejecutivo, estadístico y mc).
+### Programa Oficial / General (un solo documento)
+Un documento imprimible, con dos modos, generado desde el mismo dato (`eventos.cronograma_mc` + roster de jueces/invitados), servidos por `_construirPrograma()` en `eventosController.js`:
+- **Con atletas** (`/eventos/:id/programa-oficial`, «Programa Oficial»): incluye tabla de atletas (nombre, ciudad, team, dorsal) por cada categoría.
+- **Sin atletas** (`/eventos/:id/programa-oficial?atletas=0`, «Programa General»): mismo guion (categorías + actividades + roster de jueces/staff/patrocinadores/personalidades) pero **sin** la tabla de atletas — solo nombre de categoría y conteo/rango de dorsales. La barra superior tiene un interruptor «Con atletas / Sin atletas». `/eventos/:id/programa-resumido` se conserva solo como redirección a este modo (enlaces ya impresos o compartidos).
+- Requiere que el evento ya haya sido oficializado (`cronograma_mc` poblado) y usan el permiso `programa`/`ver` (incluye admin, ejecutivo, estadístico y mc).
 - Botones de acceso en `centro_mando.ejs`, habilitados solo cuando el evento salió de fase de preparación.
 
 ### Mesa de Estadísticas (auditoría de votación) + cola de resultados finales al MC
@@ -444,11 +442,11 @@ Agregada 2026-08-05, pedido explícito del usuario: "servirá para auditar, revi
 1. **Inscripción asistida** (`/inscripcion?evento=:id`, `guardarInscripcionAsistida`): staff busca al atleta (nombre/cédula/QR), abre el modal, selecciona categorías afines, confirma peso/talla. Requiere `evento.estado` en `inscripcion`|`pesaje`. Crea filas en `competidores` con `estatus_pesaje='aprobado'`.
 2. **Cierre de pesaje**: no es un botón único — el evento pasa de `inscripcion`/`pesaje` a `en_progreso` recién en el paso 4 (oficializar preparación). Antes de eso se puede seguir inscribiendo/corrigiendo pesaje libremente.
 
-### Fase 2 — Preparación del programa (`/eventos/:id/preparacion`)
-3. **Orden de salida**: arrastrar (⣿) o escribir el número de orden mueve categorías/actividades a esa posición — el número siempre se deriva de la posición, nunca se asigna suelto, así que no puede haber duplicados.
-4. **Panel de jueces**: elegir cantidad (3/5/7/9/11), asignar jueces por silla. La silla central queda marcada automáticamente como Presidente de Mesa (ver regla arriba) al guardar.
-5. **Invitados especiales**: cargar jueces fuera del panel, staff, patrocinadores, personalidades (para que el MC los mencione en la apertura).
-6. **Oficializar**: botón "OFICIALIZAR LISTADOS Y GENERAR DORSALES" → asigna `numero_atleta` correlativo por categoría en el orden definido, cambia `evento.estado` a `en_progreso`, y publica `eventos.cronograma_mc` (consumido por Monitor MC y Backstage).
+### Fase 2 — Orden de salida y dorsales (`/eventos/:id/preparacion`)
+3. **Orden de salida**: arrastrar (⣿) o escribir el número de orden mueve las categorías a esa posición — el número siempre se deriva de la posición, nunca se asigna suelto, así que no puede haber duplicados.
+4. **Jueces y paneles**: ya no se hace en Preparación. Página propia `/eventos/:id/jueces`: elegir cantidad (3/5/7/9/11), asignar jueces por silla; la silla central queda marcada automáticamente como Presidente de Mesa (ver regla arriba) al guardar.
+5. **Programa del evento** (actividades, fases/rounds e invitados especiales): editor `/eventos/:id/programa`. Preparación ya no agrega actividades. Tras oficializar, la página redirige ahí.
+6. **Oficializar**: botón "OFICIALIZAR LISTADOS Y GENERAR DORSALES" → asigna `numero_atleta` correlativo por categoría en el orden definido, cambia `evento.estado` a `en_progreso`, y deja un programa inicial en `eventos.cronograma_mc` (solo categorías; no pisa un programa con fases ya guardado). **Solo funciona con el evento en `inscripcion` o `pesaje`**: en cualquier otro estado el servidor responde 409 y no escribe nada (reasignaría dorsales y desordenaría el programa en pleno evento), y la página queda de solo consulta con un aviso. No hay botón para reabrir: sería un UPDATE manual del estado.
 
 ### Fase 3 — Show en vivo
 7. **Backstage** (`/eventos/:id/backstage`): siguiente atleta por dorsal.
@@ -500,9 +498,11 @@ Patrón usado por primera vez el 2026-07-31 para **"XXXVII Mr. República Domini
 | `/inscripcion/asistida` | admin/ejecutivo | Pesaje + inscripción admin |
 | `/eventos/InscripcionAtleta` | atleta | Inscripción web |
 | `/eventos/centro-mando` | admin/ejecutivo | Dashboard operativo del evento |
-| `/eventos/:id/preparacion` | admin/ejecutivo/estadístico | Orden de salida, panel de jueces, invitados especiales, oficializar |
-| `/eventos/:id/programa-oficial` | admin/ejecutivo/estadístico/mc | Guion imprimible completo (con atletas) |
-| `/eventos/:id/programa-resumido` | admin/ejecutivo/estadístico/mc | Guion imprimible sin atletas (solo estructura + roster) |
+| `/eventos/:id/preparacion` | admin/ejecutivo/estadístico | Orden de salida, fusiones y dorsales (oficializar; solo antes del show) |
+| `/eventos/:id/jueces` | admin | Jueces y paneles: crear paneles y asignar sillas, en cualquier momento |
+| `/eventos/:id/programa` | admin/ejecutivo/estadístico | Editor del programa: actividades, fases/rounds, invitados especiales |
+| `/eventos/:id/programa-oficial` | admin/ejecutivo/estadístico/mc | Guion imprimible; `?atletas=0` lo muestra sin atletas (estructura + roster) |
+| `/eventos/:id/programa-resumido` | admin/ejecutivo/estadístico/mc | Redirección a `programa-oficial?atletas=0` |
 | `/eventos/[id]/monitor-mc` | mc | Monitor del locutor |
 | `/estadisticas/:idEvento/mesa-estadisticas` | computo:ver (admin/ejecutivo/estadístico/juez) | Auditoría de votación por categoría/etapa + cola de resultados finales al MC |
 | `/eventos/:id/presidente-mesa-actual` | estadístico | Auto-detecta categoría activa → redirige a Presidente de Mesa |
