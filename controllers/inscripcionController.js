@@ -1020,18 +1020,20 @@ const _buildListado = async (eventoId, tipo) => {
 
 const _absolutosDelListado = (comps) => {
     const categorias = [...new Map(comps.map(c => [c.eventos_categorias.id, c.eventos_categorias])).values()];
-    return agruparAbsolutos(categorias, comps).filter(g => g.disputable).map(g => ({
-        nombre: `Absoluto ${g.disciplina} (${g.modalidad})`,
-        atletas: g.campeones
-            .map(c => ({
-                dorsal: c.numero_atleta,
-                nombre: c.atletas?.nombre || '—',
-                categoria: c.eventos_categorias.categorias.nombre,
-                team: c.atletas?.preparador || 'Independiente',
-                campeon: !!c.es_ganador_absoluto
-            }))
-            .sort((a, b) => Number(b.campeon) - Number(a.campeon))
-    }));
+    return agruparAbsolutos(categorias, comps).filter(g => g.disputable)
+        .map(g => ({
+            nombre: `Absoluto ${g.disciplina} (${g.modalidad})`,
+            atletas: g.campeones
+                .filter(c => c.es_ganador_absoluto)
+                .map(c => ({
+                    dorsal: c.numero_atleta,
+                    nombre: c.atletas?.nombre || '—',
+                    categoria: c.eventos_categorias.categorias.nombre,
+                    team: c.atletas?.preparador || 'Independiente',
+                    campeon: true
+                }))
+        }))
+        .filter(g => g.atletas.length > 0);
 };
 
 const listadoAtletas = async (req, res) => {

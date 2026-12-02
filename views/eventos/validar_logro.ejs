@@ -24,6 +24,12 @@
                                 <%= logro.posicion_final ? logro.posicion_final + '° Lugar' : 'Participante Oficial' %>
                             </span>
                         </p>
+                        <% if (logro.es_ganador_absoluto) { %>
+                        <p><strong>Título:</strong>
+                            <span class="badge bg-success fs-5"><%= logro.atletas?.sexo === 'F' ? 'Campeona Absoluta' : 'Campeón Absoluto' %></span>
+                            <%= logro.eventos_categorias?.categorias?.disciplina %>
+                        </p>
+                        <% } %>
                         <p><strong>Dorsal:</strong> #<%= logro.numero_atleta %></p>
                         <p><strong>Fecha del Evento:</strong> <%= logro.eventos?.fecha_inicio %></p>
                     </div>

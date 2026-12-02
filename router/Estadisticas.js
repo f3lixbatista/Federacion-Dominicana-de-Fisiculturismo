@@ -63,6 +63,7 @@ router.get('/:idEvento/absolutos', checkPermiso('computo', 'editar'), absolutosC
 
 // IMPRESIÓN OFICIAL DE RESULTADOS DE ABSOLUTOS
 router.get('/:idEvento/imprimir-absolutos', checkPermiso('reportes', 'ver'), absolutosController.imprimirResultadosAbsolutos);
+router.get('/:idEvento/imprimir-certificados-absolutos', checkPermiso('reportes', 'ver'), absolutosController.imprimirCertificadosAbsolutos);
 router.get('/:idEvento/boleta-absoluto', checkPermiso('computo', 'ver'), boletaController.verBoletaAbsoluto);
 
 // MESA DE ESTADÍSTICAS — auditoría de votación por categoría/etapa (solo lectura)

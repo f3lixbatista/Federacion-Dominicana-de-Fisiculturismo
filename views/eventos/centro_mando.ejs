@@ -5,6 +5,8 @@ const _estadoCM    = evento.estado || 'cerrado';
 const _enPrep      = ['inscripcion', 'pesaje'].includes(_estadoCM);       // inscripción asistida, configuración
 const _enCurso     = ['pesaje', 'competencia'].includes(_estadoCM);       // show en vivo
 const _cerradoCM   = _estadoCM === 'cerrado';
+const _finalizadoCM = _estadoCM === 'finalizado';
+const _sinShow     = _cerradoCM || _finalizadoCM;                          // el show en vivo ya terminó
 const _btnOffStyle = 'opacity:.4;pointer-events:none;';
 %>
 
@@ -19,6 +21,14 @@ const _btnOffStyle = 'opacity:.4;pointer-events:none;';
             <div class="fw-normal small">Este evento está marcado como cerrado. Las operaciones de inscripción, pesaje y show están deshabilitadas. Solo puedes acceder a reportes, certificados y absolutos.</div>
         </div>
     </div>
+    <% } else if (_finalizadoCM) { %>
+    <div class="alert alert-success fw-bold d-flex align-items-center mb-4 shadow-sm" style="border-radius:12px;">
+        <i class="fas fa-flag-checkered fa-lg me-3"></i>
+        <div>
+            <span class="fs-6">COMPETENCIA CERRADA</span>
+            <div class="fw-normal small">El show en vivo y la votación están cerrados. Siguen disponibles los reportes, certificados, absolutos y la Mesa Técnica para corregir o imprimir.</div>
+        </div>
+    </div>
     <% } else if (!_enPrep && !_enCurso) { %>
     <div class="alert alert-warning fw-bold d-flex align-items-center mb-4 shadow-sm" style="border-radius:12px;">
         <i class="fas fa-exclamation-triangle fa-lg me-3"></i>
@@ -30,13 +40,13 @@ const _btnOffStyle = 'opacity:.4;pointer-events:none;';
     <div class="card shadow-sm border-0 mb-4" style="border-radius: 15px;">
         <div class="card-header bg-dark text-white fw-bold"><i class="fas fa-tools me-2 text-warning"></i> Herramientas de Campo</div>
         <div class="card-body d-flex flex-wrap gap-3">
-            <a href="/eventos/<%= evento.id %>/backstage-seguridad" class="btn btn-outline-danger fw-bold" style="<%= _cerradoCM ? _btnOffStyle : '' %>">
+            <a href="/eventos/<%= evento.id %>/backstage-seguridad" class="btn btn-outline-danger fw-bold" style="<%= _sinShow ? _btnOffStyle : '' %>">
                 <i class="fas fa-shield-alt me-1"></i> Portería (Escanear QR)
             </a>
             <a href="/eventos/<%= evento.id %>/recaudacion" class="btn btn-outline-success fw-bold">
                 <i class="fas fa-money-bill-wave me-1"></i> Dashboard de Cobros
             </a>
-            <a href="/eventos/<%= evento.id %>/dj-consola" class="btn btn-outline-primary fw-bold" style="<%= _cerradoCM ? _btnOffStyle : '' %>">
+            <a href="/eventos/<%= evento.id %>/dj-consola" class="btn btn-outline-primary fw-bold" style="<%= _sinShow ? _btnOffStyle : '' %>">
                 <i class="fas fa-music me-1"></i> Consola DJ
             </a>
         </div>
@@ -99,7 +109,7 @@ const _btnOffStyle = 'opacity:.4;pointer-events:none;';
                                 <i class="fas fa-music fa-2x mb-2 text-info"></i>
                                 <h6 class="fw-bold">DJ VIRTUAL</h6>
                                 <p class="small text-muted">Gestión de MP3 y Playlist de pasarelas.</p>
-                                <a href="/eventos/<%= evento.id %>/dj-consola" class="btn btn-info btn-sm w-100" style="<%= _cerradoCM ? _btnOffStyle : '' %>">Abrir Consola</a>
+                                <a href="/eventos/<%= evento.id %>/dj-consola" class="btn btn-info btn-sm w-100" style="<%= _sinShow ? _btnOffStyle : '' %>">Abrir Consola</a>
                             </div>
                         </div>
                         <div class="col-md-6">
@@ -107,7 +117,7 @@ const _btnOffStyle = 'opacity:.4;pointer-events:none;';
                                 <i class="fas fa-desktop fa-2x mb-2 text-danger"></i>
                                 <h6 class="fw-bold">VIDEO & BROADCAST</h6>
                                 <p class="small text-muted">Efectos LED, Lower Thirds y Transmisión.</p>
-                                <a href="/eventos/<%= evento.id %>/broadcast-live" class="btn btn-danger btn-sm w-100" style="<%= _cerradoCM ? _btnOffStyle : '' %>">Panel VMD</a>
+                                <a href="/eventos/<%= evento.id %>/broadcast-live" class="btn btn-danger btn-sm w-100" style="<%= _sinShow ? _btnOffStyle : '' %>">Panel VMD</a>
                             </div>
                         </div>
                         <div class="col-md-6">
@@ -115,7 +125,7 @@ const _btnOffStyle = 'opacity:.4;pointer-events:none;';
                                 <i class="fas fa-door-open fa-2x mb-2 text-secondary"></i>
                                 <h6 class="fw-bold">CONTROL BACKSTAGE</h6>
                                 <p class="small text-muted">Orden de llamado a atletas.</p>
-                                <a href="/eventos/<%= evento.id %>/backstage" class="btn btn-secondary btn-sm w-100" style="<%= _cerradoCM ? _btnOffStyle : '' %>">Abrir Panel</a>
+                                <a href="/eventos/<%= evento.id %>/backstage" class="btn btn-secondary btn-sm w-100" style="<%= _sinShow ? _btnOffStyle : '' %>">Abrir Panel</a>
                             </div>
                         </div>
                         <div class="col-md-12">
@@ -123,7 +133,7 @@ const _btnOffStyle = 'opacity:.4;pointer-events:none;';
                                 <i class="fas fa-microphone-alt fa-2x mb-2 text-warning"></i>
                                 <h6 class="fw-bold">MONITOR DEL MC</h6>
                                 <p class="small text-muted">Programa dinámico y canto de podios.</p>
-                                <a href="/eventos/<%= evento.id %>/monitor-mc" class="btn btn-warning btn-sm w-100 fw-bold" style="<%= _cerradoCM ? _btnOffStyle : '' %>">Monitor de Tarima</a>
+                                <a href="/eventos/<%= evento.id %>/monitor-mc" class="btn btn-warning btn-sm w-100 fw-bold" style="<%= _sinShow ? _btnOffStyle : '' %>">Monitor de Tarima</a>
                             </div>
                         </div>
                     </div>
@@ -143,7 +153,7 @@ const _btnOffStyle = 'opacity:.4;pointer-events:none;';
                         <a href="/eventos/<%= evento.id %>/mesa-tecnica-actual" class="btn btn-danger fw-bold text-start" style="<%= _cerradoCM ? _btnOffStyle : '' %>">
                             <i class="fas fa-gavel me-2"></i> MESA TÉCNICA (EN VIVO)
                         </a>
-                        <a href="/eventos/<%= evento.id %>/presidente-mesa-actual" class="btn btn-outline-danger text-start" style="<%= _cerradoCM ? _btnOffStyle : '' %>" title="Marcar clasificados y enviar al MC/Backstage">
+                        <a href="/eventos/<%= evento.id %>/presidente-mesa-actual" class="btn btn-outline-danger text-start" style="<%= _sinShow ? _btnOffStyle : '' %>" title="Marcar clasificados y enviar al MC/Backstage">
                             <i class="fas fa-user-tie me-2"></i> Presidente de Mesa
                         </a>
                         <a href="/eventos/<%= evento.id %>/reporte-oficial" class="btn btn-outline-dark text-start">
@@ -162,13 +172,13 @@ const _btnOffStyle = 'opacity:.4;pointer-events:none;';
                             <i class="fas fa-certificate me-2"></i> Impresión Masiva Diplomas
                         </a>
                         <hr>
-                        <% if (!_cerradoCM) { %>
-                        <button onclick="cerrarEvento()" class="btn btn-danger fw-bold">
+                        <% if (_estadoCM === 'en_progreso') { %>
+                        <button id="btnCerrarCompetencia" onclick="cerrarEvento()" class="btn btn-danger fw-bold">
                             <i class="fas fa-flag-checkered me-2"></i> CERRAR COMPETENCIA
                         </button>
-                        <% } else { %>
+                        <% } else if (_sinShow) { %>
                         <div class="text-center text-muted small py-1">
-                            <i class="fas fa-lock me-1"></i> Evento cerrado
+                            <i class="fas fa-lock me-1"></i> <%= _finalizadoCM ? 'Competencia cerrada' : 'Evento cerrado' %>
                         </div>
                         <% } %>
                     </div>
@@ -227,9 +237,34 @@ const _btnOffStyle = 'opacity:.4;pointer-events:none;';
         }
     }
 
-    function cerrarEvento() {
-        if(confirm("¿Estás seguro de cerrar la competencia? Se publicarán los resultados finales y se desactivarán las votaciones.")) {
-            // Lógica para llamar al endpoint de cierre
+    const RESULTADOS_PUBLICADOS = <%- JSON.stringify(typeof resultadosPublicados === 'undefined' ? null : resultadosPublicados) %>;
+
+    async function cerrarEvento() {
+        let aviso = '¿Cerrar la competencia?\n\n' +
+            '• El evento pasa a "finalizado" y entra al Histórico.\n' +
+            '• Los atletas ven su resultado y certificado en su perfil.\n' +
+            '• Se cierra la boleta digital de los jueces.\n' +
+            '• NO publica los resultados en Noticias y Muro (eso se hace aparte, en "Resultado Completo").';
+        if (RESULTADOS_PUBLICADOS === false) {
+            aviso = '⚠️ Los resultados TODAVÍA NO están publicados en Noticias y Muro.\n\n' + aviso;
+        }
+        if (!confirm(aviso)) return;
+
+        const btn = document.getElementById('btnCerrarCompetencia');
+        btn.disabled = true;
+        try {
+            const resp = await fetch('/eventos/<%= evento.id %>/cerrar', { method: 'POST', headers: { 'Content-Type': 'application/json' } });
+            const json = await resp.json();
+            if (!json.estado) {
+                alert('❌ ' + json.mensaje);
+                btn.disabled = false;
+                return;
+            }
+            alert('✅ ' + json.mensaje);
+            location.reload();
+        } catch (e) {
+            alert('❌ Error de conexión. Revisa si el evento quedó cerrado antes de reintentar.');
+            btn.disabled = false;
         }
     }
 </script>

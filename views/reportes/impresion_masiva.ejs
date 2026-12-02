@@ -43,21 +43,28 @@
         <% resultados.forEach((res, index) => {
             const largoNombre = (res.atletas?.nombre || '').length;
             const tamanoNombre = largoNombre <= 26 ? 56 : (largoNombre <= 34 ? 44 : 36);
+            const absoluto = res.absoluto;
+            const titulo = absoluto ? (absoluto.mujer ? 'Campeona Absoluta' : 'Campeón Absoluto') : null;
         %>
             <div class="certificado-container <%= index < resultados.length - 1 ? 'page-break' : '' %>">
                 <div class="marco-interno">
                     <div>
                         <img src="/img/fdff3.jpg" style="width: 100px;">
                         <h1>FEDERACIÓN DOMINICANA DE FISICOCULTURISMO Y FITNESS</h1>
-                        <h3>CERTIFICADO DE PARTICIPACIÓN</h3>
+                        <h3><%= absoluto ? 'CERTIFICADO DE ' + titulo.toUpperCase() : 'CERTIFICADO DE PARTICIPACIÓN' %></h3>
                     </div>
 
                     <div class="cuerpo">
                         <p style="font-size: 20px;">Otorga el presente reconocimiento a:</p>
                         <div class="nombre-atleta" style="font-size: <%= tamanoNombre %>px;"><%= res.atletas?.nombre %></div>
 
+                        <% if (absoluto) { %>
+                        <p style="font-size: 22px;">Por haberse proclamado <strong><%= titulo %></strong> de <strong><%= absoluto.disciplina %></strong> (<%= absoluto.modalidad %>)<br>en el evento: <strong>"<%= res.eventos?.nombre %>"</strong></p>
+                        <p style="font-size: 20px;">Ganador<%= absoluto.mujer ? 'a' : '' %> de la categoría <strong><%= res.eventos_categorias?.categorias?.nombre %></strong></p>
+                        <% } else { %>
                         <p style="font-size: 22px;">Por su destacada participación en el evento:<br><strong>"<%= res.eventos?.nombre %>"</strong></p>
                         <p style="font-size: 20px;"><% if (res.posicion_final) { %>Obteniendo el puesto: <strong><%= res.posicion_final %>° Lugar</strong><% } else { %><strong>Participante</strong><% } %> en la categoría <strong><%= res.eventos_categorias?.categorias?.nombre %></strong></p>
+                        <% } %>
                     </div>
 
                     <div class="pie">

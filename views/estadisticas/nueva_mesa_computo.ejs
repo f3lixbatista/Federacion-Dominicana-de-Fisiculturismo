@@ -9,7 +9,14 @@
                 <span class="badge bg-warning text-dark"><%= grupo.campeones.length %> ganadores · <%= jueces.length %> jueces</span>
                 <% if (_ganadorActual) { %><span class="badge bg-success">Oficializado: #<%= _ganadorActual.numero_atleta %> <%= _ganadorActual.atletas?.nombre %></span><% } %>
             </div>
-            <a href="/estadisticas/<%= idEvento %>/absolutos" class="btn btn-outline-light btn-sm"><i class="fas fa-arrow-left me-1"></i>Volver a absolutos</a>
+            <div class="d-flex gap-2 flex-wrap">
+                <a id="btnCertificadoAbsoluto" class="btn btn-warning btn-sm fw-bold" target="_blank"
+                   style="<%= _ganadorActual ? '' : 'display:none' %>"
+                   href="/estadisticas/<%= idEvento %>/imprimir-certificados-absolutos?disciplina=<%= encodeURIComponent(grupo.disciplina) %>&modalidad=<%= encodeURIComponent(grupo.modalidad) %>">
+                    <i class="fas fa-certificate me-1"></i>Certificado del campeón
+                </a>
+                <a href="/estadisticas/<%= idEvento %>/absolutos" class="btn btn-outline-light btn-sm"><i class="fas fa-arrow-left me-1"></i>Volver a absolutos</a>
+            </div>
         </div>
     </div>
 
@@ -202,7 +209,8 @@ async function oficializar() {
     try {
         const r = await enviar('/estadisticas/oficializar-absoluto', { ...BASE, competidorId: select.value });
         document.getElementById('btnPremiar').disabled = false;
-        alert(r.mensaje);
+        document.getElementById('btnCertificadoAbsoluto').style.display = '';
+        alert(r.mensaje + '\n\nYa puedes imprimir el certificado con el botón «Certificado del campeón».');
     } catch (e) {
         alert('Error: ' + e.message);
     }

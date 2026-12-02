@@ -2,6 +2,8 @@
 // Se cuentan categorías y no personas, porque en parejas los dos de una categoría quedan primeros.
 const { supabaseAdmin } = require('../config/supabase');
 const { panelesDelEvento, elegirPanel, votosFueraDelPanel } = require('../services/panelesService');
+const { normalizarNombre } = require('../services/textoService');
+const QRCode = require('qrcode');
 
 const claveGrupo = (disciplina, modalidad) => `${disciplina || 'Otras'}|||${(modalidad || 'Senior').toLowerCase()}`;
 const FASE_VOTO = 'absoluto';
@@ -43,7 +45,7 @@ async function _gruposDelEvento(idEvento) {
             .eq('evento_id', idEvento)
             .order('orden_secuencia_categoria', { ascending: true }),
         supabaseAdmin.from('competidores')
-            .select('id, evento_cat_id, atleta_id, numero_atleta, posicion_final, es_ganador_absoluto, puntos_totales, atletas(nombre)')
+            .select('id, evento_cat_id, atleta_id, numero_atleta, posicion_final, es_ganador_absoluto, puntos_totales, atletas(nombre, sexo)')
             .eq('id_evento', idEvento)
             .eq('estatus_pesaje', 'aprobado')
     ]);
@@ -177,12 +179,53 @@ const enviarAbsolutoMC = async (req, res) => {
     }
 };
 
+// Un certificado por cada absoluto con campeón oficializado, con el formato de la impresión masiva
+// de certificados. `filtro` ({ disciplina, modalidad }) limita a un solo absoluto.
+async function certificadosAbsolutos(req, idEvento, filtro) {
+    const [evento, grupos] = await Promise.all([_evento(idEvento), _gruposDelEvento(idEvento)]);
+    const clave = filtro?.disciplina ? claveGrupo(filtro.disciplina, filtro.modalidad) : null;
+    const campeones = grupos
+        .filter(g => g.disputable && (!clave || g.clave === clave))
+        .map(g => ({ grupo: g, campeon: g.campeones.find(c => c.es_ganador_absoluto) }))
+        .filter(x => x.campeon);
+
+    return Promise.all(campeones.map(async ({ grupo, campeon }) => {
+        const validUrl = `${req.protocol}://${req.get('host')}/eventos/validar-logro/${campeon.id}`;
+        return {
+            id: campeon.id,
+            posicion_final: campeon.posicion_final,
+            atletas: { nombre: normalizarNombre(campeon.atletas?.nombre) },
+            eventos: { nombre: evento.nombre },
+            eventos_categorias: { categorias: { nombre: campeon.eventos_categorias.categorias.nombre } },
+            absoluto: { mujer: campeon.atletas?.sexo === 'F', disciplina: grupo.disciplina, modalidad: grupo.modalidad },
+            qrCode: await QRCode.toDataURL(validUrl, { margin: 1, color: { dark: '#002d72' } })
+        };
+    }));
+}
+
+const imprimirCertificadosAbsolutos = async (req, res) => {
+    const { idEvento } = req.params;
+    const { disciplina, modalidad } = req.query;
+    try {
+        const resultados = await certificadosAbsolutos(req, idEvento, disciplina ? { disciplina, modalidad } : null);
+        if (!resultados.length) {
+            return res.status(409).send('Todavía no hay un campeón absoluto oficializado. Oficialícelo en la Mesa de Cómputo Absoluto y vuelva a imprimir el certificado.');
+        }
+        res.render('reportes/impresion_masiva', { resultados });
+    } catch (error) {
+        console.error('Error imprimiendo certificados de absolutos:', error.message);
+        res.status(500).send('No se pudieron generar los certificados de los campeones absolutos.');
+    }
+};
+
 module.exports = {
     agruparAbsolutos,
     claveGrupo,
+    certificadosAbsolutos,
     verGestionAbsolutos,
     verMesaComputoAbsoluto,
     imprimirResultadosAbsolutos,
+    imprimirCertificadosAbsolutos,
     oficializarAbsoluto,
     enviarAbsolutoMC
 };

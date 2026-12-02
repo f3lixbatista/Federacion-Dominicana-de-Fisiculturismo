@@ -20,6 +20,9 @@
                 <a href="/estadisticas/<%= idEvento %>/imprimir-absolutos" class="btn btn-warning fw-bold btn-sm" target="_blank">
                     <i class="fas fa-print me-1"></i> Imprimir Resultados
                 </a>
+                <a href="/estadisticas/<%= idEvento %>/imprimir-certificados-absolutos" class="btn btn-outline-warning fw-bold btn-sm" target="_blank">
+                    <i class="fas fa-certificate me-1"></i> Certificados de campeones
+                </a>
                 <a href="/eventos/<%= idEvento %>/centro-mando" class="btn btn-outline-light btn-sm">
                     <i class="fas fa-arrow-left me-1"></i> Centro de Mando
                 </a>
@@ -90,6 +93,11 @@
                                 <a href="/estadisticas/<%= idEvento %>/boleta-absoluto?<%= consulta %>" class="btn btn-outline-dark" target="_blank">
                                     <i class="fas fa-print me-1"></i> Boletas para jueces
                                 </a>
+                                <% if (grupo.campeones.some(c => c.es_ganador_absoluto)) { %>
+                                <a href="/estadisticas/<%= idEvento %>/imprimir-certificados-absolutos?<%= consulta %>" class="btn btn-outline-warning text-dark fw-bold" target="_blank">
+                                    <i class="fas fa-certificate me-1"></i> Certificado del campeón
+                                </a>
+                                <% } %>
                                 <a href="/estadisticas/mesa-computo-absoluto?evento=<%= idEvento %>&<%= consulta %>" class="btn <%= grupo.pendientes.length ? 'btn-outline-success' : 'btn-success' %> fw-bold">
                                     <i class="fas fa-calculator me-1"></i> Abrir Mesa de Cómputo Absoluto
                                 </a>

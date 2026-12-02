@@ -6,6 +6,7 @@ const { z } = require('zod');
 const votingService = require('../services/votingService');
 const XLSX = require('xlsx');
 const { listarJuecesDePanel } = require('../services/funcionesService');
+const { invalidarPrefijo } = require('../services/cache');
 
 // Esquema para validar la creación de un evento
 const nuevoEventoSchema = z.object({
@@ -743,12 +744,45 @@ const verCentroMando = async (req, res) => {
             .limit(1)
             .single();
 
-        res.render('eventos/centro_mando', { 
-            evento, 
-            presidente: presidente?.profiles?.nombre || 'No asignado' 
+        let publicado = null;
+        try { publicado = await resultadosPublicados(id); } catch (e) { console.error('Centro de Mando: no se pudo verificar la publicación:', e.message); }
+
+        res.render('eventos/centro_mando', {
+            evento,
+            presidente: presidente?.profiles?.nombre || 'No asignado',
+            resultadosPublicados: publicado
         });
     } catch (error) {
         res.redirect('/eventos');
+    }
+};
+
+// Cierra la competencia: pasa el evento de 'en_progreso' a 'finalizado'.
+// Efecto: entra al Histórico, el atleta ve su resultado/certificado y la boleta digital se cierra.
+const cerrarCompetencia = async (req, res) => {
+    const { id } = req.params;
+    try {
+        const { data: evento, error } = await supabaseAdmin
+            .from('eventos').select('id, nombre, estado').eq('id', id).single();
+        if (error || !evento) return res.status(404).json({ estado: false, mensaje: 'Evento no encontrado.' });
+        if (evento.estado === 'finalizado') return res.status(409).json({ estado: false, mensaje: 'La competencia ya estaba cerrada.' });
+        if (evento.estado !== 'en_progreso') {
+            return res.status(409).json({ estado: false, mensaje: `Solo se puede cerrar una competencia en curso (estado actual: ${evento.estado}).` });
+        }
+
+        const { data: actualizado, error: errUpd } = await supabaseAdmin
+            .from('eventos').update({ estado: 'finalizado' }).eq('id', id).eq('estado', 'en_progreso').select('id');
+        if (errUpd) throw errUpd;
+        if (!actualizado || actualizado.length === 0) {
+            return res.status(409).json({ estado: false, mensaje: 'El estado del evento cambió mientras se cerraba. Recarga la página.' });
+        }
+
+        invalidarPrefijo('/eventos/historico');
+        invalidarPrefijo('/eventos/competencias');
+        res.json({ estado: true, mensaje: `Competencia cerrada: ${evento.nombre}.` });
+    } catch (e) {
+        console.error('Error cerrando competencia:', e.message);
+        res.status(500).json({ estado: false, mensaje: 'No se pudo cerrar la competencia: ' + e.message });
     }
 };
 
@@ -796,9 +830,10 @@ const validarLogroPublico = async (req, res) => {
                 id,
                 numero_atleta,
                 posicion_final,
+                es_ganador_absoluto,
                 eventos ( nombre, lugar, fecha_inicio ),
-                eventos_categorias ( categorias ( nombre, modalidad ) ),
-                atletas ( nombre )
+                eventos_categorias ( categorias ( nombre, modalidad, disciplina ) ),
+                atletas ( nombre, sexo )
             `)
             .eq('id', idCompetidor)
             .single();
@@ -1642,6 +1677,7 @@ module.exports = {
     verDiplomaAtleta,
     verBackstage,
     verCentroMando,
+    cerrarCompetencia,
     verCertificadoOficial,
     validarLogroPublico,
     verHistorico,

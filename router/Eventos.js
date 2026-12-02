@@ -45,6 +45,7 @@ routerEventos.get('/:id', checkPermiso('eventos', 'ver'), eventosController.verD
 
 // CENTRO DE MANDO: programa de competencia
 routerEventos.get('/:id/centro-mando', checkPermiso('programa', 'ver'), eventosController.verCentroMando);
+routerEventos.post('/:id/cerrar', checkPermiso('eventos', 'editar'), eventosController.cerrarCompetencia);
 
 // AUDITORÍA FINANCIERA
 routerEventos.get('/:id/recaudacion', checkPermiso('finanzas', 'ver'), eventosController.verAuditoriaRecaudacion);

@@ -5,6 +5,7 @@ const { tienePermiso } = require('../services/permisosService');
 const { panelesDelEvento, elegirPanel, votosFueraDelPanel } = require('../services/panelesService');
 const { unirPorDorsal } = require('../services/dorsalService');
 const { normalizarNombre } = require('../services/textoService');
+const { certificadosAbsolutos } = require('./absolutosController');
 
 const listarEstadisticas = async (req, res) => {
     // Redirigimos a eventos ya que la gestión ahora es por evento individual
@@ -819,7 +820,10 @@ const imprimirCertificadosMasivos = async (req, res) => {
             return { ...r, atletas: { ...r.atletas, nombre: normalizarNombre(r.atletas?.nombre) }, qrCode };
         }));
 
-        res.render('reportes/impresion_masiva', { resultados: resultadosConQR });
+        // Al imprimir todo el evento, los certificados de campeón absoluto van al final.
+        const absolutos = eventoCatId ? [] : await certificadosAbsolutos(req, eventoId);
+
+        res.render('reportes/impresion_masiva', { resultados: [...resultadosConQR, ...absolutos] });
     } catch (error) {
         console.error("Error en impresión masiva:", error.message);
         res.status(500).send('No se pudieron generar los certificados.');
