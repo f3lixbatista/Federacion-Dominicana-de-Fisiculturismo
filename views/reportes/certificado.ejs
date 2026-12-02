@@ -52,7 +52,7 @@
                 <div class="nombre-atleta" style="font-size: <%= tamanoNombre %>px;"><%= atleta.nombre %></div>
 
                 <p style="font-size: 22px;">Por su destacada participación en el evento:<br><strong>"<%= evento.nombre %>"</strong></p>
-                <p style="font-size: 20px;">Obteniendo el puesto: <strong><%= posicion %></strong> en la categoría <strong><%= categoria %></strong></p>
+                <p style="font-size: 20px;"><% if (posicion) { %>Obteniendo el puesto: <strong><%= posicion %></strong><% } else { %><strong>Participante</strong><% } %> en la categoría <strong><%= categoria %></strong></p>
             </div>
 
             <div class="pie">

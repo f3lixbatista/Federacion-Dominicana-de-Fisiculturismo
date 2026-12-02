@@ -856,7 +856,7 @@ const verCertificadoPreview = async (req, res) => {
         res.render('reportes/certificado', {
             atleta: { ...comp.atletas, nombre: normalizarNombre(comp.atletas?.nombre) },
             evento: comp.eventos,
-            posicion: comp.posicion_final ? `${comp.posicion_final}° Lugar` : 'Participante',
+            posicion: comp.posicion_final ? `${comp.posicion_final}° Lugar` : null,
             categoria: comp.eventos_categorias?.categorias?.nombre || 'N/A',
             qrValidacion
         });

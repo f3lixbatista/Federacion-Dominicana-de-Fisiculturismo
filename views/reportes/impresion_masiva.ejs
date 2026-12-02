@@ -57,7 +57,7 @@
                         <div class="nombre-atleta" style="font-size: <%= tamanoNombre %>px;"><%= res.atletas?.nombre %></div>
 
                         <p style="font-size: 22px;">Por su destacada participación en el evento:<br><strong>"<%= res.eventos?.nombre %>"</strong></p>
-                        <p style="font-size: 20px;">Obteniendo el puesto: <strong><%= res.posicion_final ? res.posicion_final + '° Lugar' : 'Participante' %></strong> en la categoría <strong><%= res.eventos_categorias?.categorias?.nombre %></strong></p>
+                        <p style="font-size: 20px;"><% if (res.posicion_final) { %>Obteniendo el puesto: <strong><%= res.posicion_final %>° Lugar</strong><% } else { %><strong>Participante</strong><% } %> en la categoría <strong><%= res.eventos_categorias?.categorias?.nombre %></strong></p>
                     </div>
 
                     <div class="pie">
