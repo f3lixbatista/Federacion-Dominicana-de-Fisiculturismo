@@ -2,6 +2,7 @@ const { supabase, supabaseAdmin } = require('../config/supabase');
 const QRCode = require('qrcode');
 const { invalidarPrefijo } = require('../services/cache');
 const { conSiguienteIdfdff, buscarAtletaPorDocumento, formatearCedula } = require('../services/idfdffService');
+const { normalizarNombre } = require('../services/textoService');
 
 const listarAtletas = async (req, res) => {
     try {
@@ -41,7 +42,7 @@ const crearAtleta = async (req, res) => {
     const {
         email,
         password,
-        nombre,
+        nombre: nombreDigitado,
         cedula,
         idfdff,
         pasaporte,
@@ -66,6 +67,7 @@ const crearAtleta = async (req, res) => {
         peso,
         estatura
     } = req.body;
+    const nombre = normalizarNombre(nombreDigitado);
 
     try {
         console.log("📩 Intento de creación de atleta recibido para:", email);
@@ -219,6 +221,7 @@ const actualizarAtleta = async (req, res) => {
     for (const campo in datosRecibidos) {
         if (datosRecibidos[campo] === '') datosRecibidos[campo] = null;
     }
+    if (typeof datosRecibidos.nombre === 'string') datosRecibidos.nombre = normalizarNombre(datosRecibidos.nombre);
 
     try {
         // Si llega un email real, actualizar también el usuario en Supabase Auth
@@ -262,6 +265,7 @@ const solicitarAfiliacion = async (req, res) => {
         for (const campo in datosAfiliacion) {
             if (datosAfiliacion[campo] === '') datosAfiliacion[campo] = null;
         }
+        datosAfiliacion.nombre = normalizarNombre(datosAfiliacion.nombre);
         // Campos que solo decide el personal: el formulario no puede habilitarse a sí mismo.
         for (const campo of ['descargo_firmado', 'fecha_firma_descargo', 'pesaje_evento_id', 'pesaje_fecha', 'fecha_ultima_renovacion', 'created_at']) {
             delete datosAfiliacion[campo];
@@ -279,7 +283,7 @@ const solicitarAfiliacion = async (req, res) => {
         // Una cuenta de personal que llena el formulario conserva su rol.
         const rolActual = res.locals.user.role;
         await supabaseAdmin.from('profiles').update({
-            nombre: req.body.nombre,
+            nombre: datosAfiliacion.nombre,
             email: req.body.email,
             ...(rolActual === 'general' ? { role: 'atleta' } : {})
         }).eq('id', usuarioId);

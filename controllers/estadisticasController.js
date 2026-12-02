@@ -4,6 +4,7 @@ const votingService = require('../services/votingService');
 const { tienePermiso } = require('../services/permisosService');
 const { panelesDelEvento, elegirPanel, votosFueraDelPanel } = require('../services/panelesService');
 const { unirPorDorsal } = require('../services/dorsalService');
+const { normalizarNombre } = require('../services/textoService');
 
 const listarEstadisticas = async (req, res) => {
     // Redirigimos a eventos ya que la gestión ahora es por evento individual
@@ -783,31 +784,45 @@ const enviarColaResultados = async (req, res) => {
 
 const imprimirCertificadosMasivos = async (req, res) => {
     const { eventoId } = req.params;
+    // Con ?categoria=<eventos_categorias.id> se imprimen solo los de esa categoría (premiación en vivo).
+    const eventoCatId = req.query.categoria || null;
     try {
-        const { data: resultados, error } = await supabaseAdmin
+        let consulta = supabaseAdmin
             .from('competidores')
             .select(`
-                *,
+                id, numero_atleta, posicion_final,
                 atletas(nombre),
-                eventos_categorias(categorias(nombre)),
+                eventos_categorias(orden_secuencia_categoria, categorias(nombre)),
                 eventos(nombre)
             `)
             .eq('id_evento', eventoId)
-            .order('posicion_final', { ascending: true });
+            .eq('estatus_pesaje', 'aprobado');
+        if (eventoCatId) consulta = consulta.eq('evento_cat_id', eventoCatId);
 
+        const { data: resultados, error } = await consulta;
         if (error) throw error;
 
+        // Sin ningún lugar guardado todos saldrían como «Participante»: la categoría aún no se oficializa.
+        if (eventoCatId && !resultados.some(r => r.posicion_final != null)) {
+            return res.status(409).send('Esta categoría todavía no tiene resultados oficializados. Oficialícelos en la Mesa de Cómputo y vuelva a imprimir los certificados.');
+        }
+
+        const ordenCategoria = (r) => r.eventos_categorias?.orden_secuencia_categoria ?? Infinity;
+        const lugar = (r) => r.posicion_final ?? Infinity;
+        resultados.sort((a, b) =>
+            ordenCategoria(a) - ordenCategoria(b) || lugar(a) - lugar(b) || (a.numero_atleta ?? 0) - (b.numero_atleta ?? 0));
+
         // Generamos los QR para cada certificado individualmente en el servidor
-        const resultadosConQR = await Promise.all((resultados || []).map(async (r) => {
+        const resultadosConQR = await Promise.all(resultados.map(async (r) => {
             const validUrl = `${req.protocol}://${req.get('host')}/eventos/validar-logro/${r.id}`;
             const qrCode = await QRCode.toDataURL(validUrl, { margin: 1, color: { dark: '#002d72' } });
-            return { ...r, qrCode };
+            return { ...r, atletas: { ...r.atletas, nombre: normalizarNombre(r.atletas?.nombre) }, qrCode };
         }));
 
         res.render('reportes/impresion_masiva', { resultados: resultadosConQR });
     } catch (error) {
         console.error("Error en impresión masiva:", error.message);
-        res.redirect('/eventos');
+        res.status(500).send('No se pudieron generar los certificados.');
     }
 };
 
@@ -839,7 +854,7 @@ const verCertificadoPreview = async (req, res) => {
         const qrValidacion = await QRCode.toDataURL(validUrl, { margin: 1, color: { dark: '#002d72' } });
 
         res.render('reportes/certificado', {
-            atleta: comp.atletas,
+            atleta: { ...comp.atletas, nombre: normalizarNombre(comp.atletas?.nombre) },
             evento: comp.eventos,
             posicion: comp.posicion_final ? `${comp.posicion_final}° Lugar` : 'Participante',
             categoria: comp.eventos_categorias?.categorias?.nombre || 'N/A',

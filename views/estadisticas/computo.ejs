@@ -8,6 +8,11 @@
         </div>
         <input type="hidden" id="idEvento" value="<%= eventoId %>">
         <input type="hidden" id="idCatRel" value="<%= catRelId %>">
+        <% if (catRelId) { %>
+            <a class="btn btn-outline-dark fw-bold" target="_blank" href="/estadisticas/imprimir-certificados/<%= eventoId %>?categoria=<%= catRelId %>">
+                <i class="fas fa-certificate me-1"></i> Certificados de esta categoría
+            </a>
+        <% } %>
     </div>
 
     <!-- SELECTOR DE FASE DE COMPETENCIA Y PANEL DE JUECES -->
@@ -179,6 +184,7 @@
     let resultadosCalculados = null;
     const idEventoActual = "<%= eventoId %>";
     const faseTrabajo = "<%= faseTrabajo %>";
+    const URL_CERTIFICADOS = "/estadisticas/imprimir-certificados/<%= eventoId %>?categoria=<%= catRelId %>";
 
     function recargarMesaComputo() {
         const fase    = document.getElementById('selectFase').value;
@@ -271,7 +277,11 @@
             })
         });
         const d = await r.json();
-        alert(d.mensaje);
+        if (d.estado && confirm(d.mensaje + '\n\n¿Imprimir ahora los certificados de esta categoría?')) {
+            window.location.href = URL_CERTIFICADOS;
+        } else if (!d.estado) {
+            alert(d.mensaje);
+        }
     }
 
     async function oficializarCategoria() {
@@ -297,8 +307,9 @@
             });
             const data = await res.json();
             if (data.estado) {
-                alert("✅ Categoría oficializada con éxito.");
-                window.location.href = `/eventos/${idEventoActual}/reporte-oficial`;
+                window.location.href = confirm("✅ Categoría oficializada con éxito.\n\n¿Imprimir ahora los certificados de esta categoría?")
+                    ? URL_CERTIFICADOS
+                    : `/eventos/${idEventoActual}/reporte-oficial`;
             } else {
                 alert("❌ Error: " + data.mensaje);
             }

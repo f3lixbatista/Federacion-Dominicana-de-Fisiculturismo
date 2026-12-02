@@ -35,7 +35,7 @@
 <body>
     <div class="no-print" style="text-align: center; padding: 20px;">
         <button onclick="window.print()" style="padding: 10px 20px; font-weight: bold; background: #002d72; color: white; border: none; border-radius: 5px; cursor: pointer;">
-            IMPRIMIR TODOS LOS CERTIFICADOS
+            IMPRIMIR <%= resultados.length === 1 ? '1 CERTIFICADO' : resultados.length + ' CERTIFICADOS' %>
         </button>
     </div>
 
