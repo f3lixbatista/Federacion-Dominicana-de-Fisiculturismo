@@ -272,6 +272,7 @@ id, evento_id, tipo (premiacion|receso|protocolo|apertura|otro), descripcion, or
 id, evento_id, categoria (juez_no_panel|staff|patrocinador|personalidad), nombre, detalle, orden
 ```
 - Roster de invitados especiales a mencionar por el MC en la apertura. **Los jueces del panel principal NO se guardan aquí** — se leen en vivo desde `panel_sillas_jueces`/`paneles_jueces` al armar el guion o imprimir.
+- Se edita desde el **Programa General** (`/eventos/:id/programa`, tarjeta «Invitados especiales») vía `POST /eventos/:id/programa/invitados` y `DELETE /eventos/:id/programa/invitados/:invitadoId` (`programaController`, `supabaseAdmin`). Se guardan al agregarlos, no con «Guardar programa». Ya no se editan desde Preparación ni desde el navegador: la migración 012 deja la tabla en solo lectura pública, así que un `_supabase.from('programa_invitados').insert/delete` falla.
 
 ---
 

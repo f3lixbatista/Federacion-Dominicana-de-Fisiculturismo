@@ -70,6 +70,8 @@ routerEventos.get('/:id/preparacion', checkPermiso('preparacion', 'editar'), eve
 routerEventos.post('/preparacion/oficializar', checkPermiso('preparacion', 'editar'), eventosController.oficializarPreparacion);
 routerEventos.get('/:id/programa', checkPermiso('preparacion', 'editar'), programaController.verEditorPrograma);
 routerEventos.post('/:id/programa', checkPermiso('preparacion', 'editar'), programaController.guardarPrograma);
+routerEventos.post('/:id/programa/invitados', checkPermiso('preparacion', 'editar'), programaController.agregarInvitado);
+routerEventos.delete('/:id/programa/invitados/:invitadoId', checkPermiso('preparacion', 'editar'), programaController.eliminarInvitado);
 routerEventos.get('/:id/programa-oficial', checkPermiso('programa', 'ver'), eventosController.verProgramaOficial);
 routerEventos.get('/:id/programa-resumido', checkPermiso('programa', 'ver'), eventosController.verProgramaResumido);
 

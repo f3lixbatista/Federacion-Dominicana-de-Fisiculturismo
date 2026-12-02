@@ -78,54 +78,6 @@
             </div>
         </div>
 
-        <!-- PANEL: INVITADOS ESPECIALES PARA MENCIÓN DEL MC -->
-        <div class="card shadow-sm border-0 mb-4">
-            <div class="card-header bg-dark text-white fw-bold">
-                <i class="fas fa-user-tie me-2"></i> Invitados Especiales (Apertura — Mención del MC)
-            </div>
-            <div class="card-body">
-                <p class="text-muted small mb-3">Jueces que no están en el panel principal, staff, patrocinadores y personalidades a mencionar en la apertura. Los jueces del panel principal no se agregan aquí — se toman automáticamente.</p>
-                <div class="row g-2 align-items-end mb-3">
-                    <div class="col-md-3">
-                        <label class="form-label small fw-bold">Categoría</label>
-                        <select id="selectCategoriaInvitado" class="form-select form-select-sm">
-                            <option value="juez_no_panel">Juez (fuera del panel)</option>
-                            <option value="staff">Staff</option>
-                            <option value="patrocinador">Patrocinador</option>
-                            <option value="personalidad">Personalidad</option>
-                        </select>
-                    </div>
-                    <div class="col-md-4">
-                        <label class="form-label small fw-bold">Nombre</label>
-                        <input type="text" id="inputNombreInvitado" class="form-control form-control-sm" maxlength="120">
-                    </div>
-                    <div class="col-md-3">
-                        <label class="form-label small fw-bold">Detalle / Cargo</label>
-                        <input type="text" id="inputDetalleInvitado" class="form-control form-control-sm" placeholder="Ej: Presidente FDFF, Gimnasio X..." maxlength="120">
-                    </div>
-                    <div class="col-md-2">
-                        <button type="button" class="btn btn-warning fw-bold w-100 btn-sm" onclick="agregarInvitado()">
-                            <i class="fas fa-plus me-1"></i> Agregar
-                        </button>
-                    </div>
-                </div>
-                <div id="listaInvitados" class="list-group">
-                    <% (invitados || []).forEach(inv => { %>
-                        <div class="list-group-item d-flex justify-content-between align-items-center invitado-item" data-id="<%= inv.id %>">
-                            <div>
-                                <span class="badge bg-secondary text-uppercase me-2" style="font-size:.65rem;"><%= inv.categoria.replace('_', ' ') %></span>
-                                <strong><%= inv.nombre %></strong>
-                                <% if (inv.detalle) { %><span class="text-muted small"> — <%= inv.detalle %></span><% } %>
-                            </div>
-                            <button type="button" class="btn btn-sm btn-outline-danger" onclick="eliminarInvitado(this, '<%= inv.id %>')">
-                                <i class="fas fa-trash-alt"></i>
-                            </button>
-                        </div>
-                    <% }) %>
-                </div>
-            </div>
-        </div>
-
         <%
         // Unificar categorías y actividades en una sola lista ordenada
         const _todosItems = [
@@ -607,45 +559,6 @@
     }
 
     cargarPaneles();
-
-    async function agregarInvitado() {
-        const idEvento = document.getElementById('idEvento').value;
-        const categoria = document.getElementById('selectCategoriaInvitado').value;
-        const nombre = document.getElementById('inputNombreInvitado').value.trim();
-        const detalle = document.getElementById('inputDetalleInvitado').value.trim();
-        if (!nombre) return alert('Escriba un nombre.');
-
-        const { data, error } = await _supabase.from('programa_invitados')
-            .insert({ evento_id: idEvento, categoria, nombre, detalle })
-            .select('id, categoria, nombre, detalle')
-            .single();
-
-        if (error) return alert('Error agregando invitado: ' + error.message);
-
-        const row = document.createElement('div');
-        row.className = 'list-group-item d-flex justify-content-between align-items-center invitado-item';
-        row.dataset.id = data.id;
-        row.innerHTML = `
-            <div>
-                <span class="badge bg-secondary text-uppercase me-2" style="font-size:.65rem;">${data.categoria.replace('_', ' ')}</span>
-                <strong>${data.nombre}</strong>
-                ${data.detalle ? `<span class="text-muted small"> — ${data.detalle}</span>` : ''}
-            </div>
-            <button type="button" class="btn btn-sm btn-outline-danger" onclick="eliminarInvitado(this, '${data.id}')">
-                <i class="fas fa-trash-alt"></i>
-            </button>`;
-        document.getElementById('listaInvitados').appendChild(row);
-
-        document.getElementById('inputNombreInvitado').value = '';
-        document.getElementById('inputDetalleInvitado').value = '';
-    }
-
-    async function eliminarInvitado(btn, id) {
-        if (!confirm('¿Eliminar este invitado?')) return;
-        const { error } = await _supabase.from('programa_invitados').delete().eq('id', id);
-        if (error) return alert('Error eliminando: ' + error.message);
-        btn.closest('.invitado-item').remove();
-    }
 </script>
 
 <%- include("../template/footer") %>

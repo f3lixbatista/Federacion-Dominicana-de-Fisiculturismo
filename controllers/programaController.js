@@ -7,6 +7,12 @@ const FASES = { eliminatoria: 'Eliminatoria', semifinal: 'Semifinal', final: 'Fi
 const NIVEL = { eliminatoria: 0, semifinal: 1, final: 2 };
 const TIPOS_ACTIVIDAD = ['Protocolo', 'Apertura', 'Premiación', 'Receso', 'Artístico', 'Actividad'];
 const EN_TARIMA = ['abierta activa', 'abierta exhibicion', 'exhibicion'];
+const CATEGORIAS_INVITADO = {
+    juez_no_panel: 'Juez (fuera del panel)',
+    staff: 'Staff',
+    patrocinador: 'Patrocinador',
+    personalidad: 'Personalidad'
+};
 
 const faseInicial = (competidores) => {
     const fase = resolverFaseAutomatica(competidores);
@@ -96,7 +102,14 @@ async function _datosPrograma(eventoId) {
 
 const verEditorPrograma = async (req, res) => {
     try {
-        const { evento, categorias } = await _datosPrograma(req.params.id);
+        const [{ evento, categorias }, invitados] = await Promise.all([
+            _datosPrograma(req.params.id),
+            supabaseAdmin.from('programa_invitados')
+                .select('id, categoria, nombre, detalle')
+                .eq('evento_id', req.params.id)
+                .order('orden', { ascending: true })
+        ]);
+        if (invitados.error) throw invitados.error;
         const guardado = evento.cronograma_mc || [];
         res.render('eventos/programa_editor', {
             evento,
@@ -104,7 +117,9 @@ const verEditorPrograma = async (req, res) => {
             bloques: programaInicial(categorias, guardado),
             propuestaInicial: programaInicial(categorias, []),
             sinGuardar: !guardado.some(b => b.fase),
-            tiposActividad: TIPOS_ACTIVIDAD
+            tiposActividad: TIPOS_ACTIVIDAD,
+            invitados: invitados.data,
+            categoriasInvitado: CATEGORIAS_INVITADO
         });
     } catch (error) {
         console.error('Error en editor de programa:', error.message);
@@ -134,4 +149,45 @@ const guardarPrograma = async (req, res) => {
     }
 };
 
-module.exports = { verEditorPrograma, guardarPrograma, programaInicial, normalizarPrograma };
+// Los invitados se escriben por el servidor: la tabla solo admite lectura pública desde el navegador (migración 012).
+const agregarInvitado = async (req, res) => {
+    const categoria = String(req.body.categoria || '');
+    const nombre = String(req.body.nombre || '').trim().slice(0, 120);
+    const detalle = String(req.body.detalle || '').trim().slice(0, 120);
+    if (!CATEGORIAS_INVITADO[categoria]) return res.status(400).json({ estado: false, mensaje: 'Categoría de invitado no válida.' });
+    if (!nombre) return res.status(400).json({ estado: false, mensaje: 'Escribe un nombre.' });
+    try {
+        const { data: ultimo, error: errOrden } = await supabaseAdmin.from('programa_invitados')
+            .select('orden')
+            .eq('evento_id', req.params.id)
+            .order('orden', { ascending: false, nullsFirst: false })
+            .limit(1);
+        if (errOrden) throw errOrden;
+
+        const { data, error } = await supabaseAdmin.from('programa_invitados')
+            .insert({ evento_id: req.params.id, categoria, nombre, detalle, orden: (ultimo[0]?.orden ?? 0) + 1 })
+            .select('id, categoria, nombre, detalle')
+            .single();
+        if (error) throw error;
+        res.json({ estado: true, invitado: data });
+    } catch (error) {
+        console.error('Error agregando invitado:', error.message);
+        res.status(500).json({ estado: false, mensaje: 'No se pudo agregar el invitado.' });
+    }
+};
+
+const eliminarInvitado = async (req, res) => {
+    try {
+        const { error } = await supabaseAdmin.from('programa_invitados')
+            .delete()
+            .eq('id', req.params.invitadoId)
+            .eq('evento_id', req.params.id);
+        if (error) throw error;
+        res.json({ estado: true });
+    } catch (error) {
+        console.error('Error eliminando invitado:', error.message);
+        res.status(500).json({ estado: false, mensaje: 'No se pudo eliminar el invitado.' });
+    }
+};
+
+module.exports = { verEditorPrograma, guardarPrograma, agregarInvitado, eliminarInvitado, programaInicial, normalizarPrograma };

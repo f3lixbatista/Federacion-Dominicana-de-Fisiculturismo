@@ -49,6 +49,35 @@
         </div>
     </div>
 
+    <div class="card shadow-sm mb-3">
+        <div class="card-header bg-dark text-white fw-bold">
+            <i class="fas fa-user-tie me-2"></i>Invitados especiales (apertura — mención del MC)
+        </div>
+        <div class="card-body">
+            <p class="text-muted small mb-3">Jueces que no están en el panel principal, staff, patrocinadores y personalidades a mencionar en la apertura. Los jueces del panel principal no se agregan aquí: se toman automáticamente. Los invitados se guardan al agregarlos, no con «Guardar programa».</p>
+            <div class="row g-2 align-items-end mb-3">
+                <div class="col-md-3">
+                    <label class="form-label small fw-bold mb-1" for="invCategoria">Categoría</label>
+                    <select id="invCategoria" class="form-select form-select-sm">
+                        <% Object.entries(categoriasInvitado).forEach(([valor, texto]) => { %><option value="<%= valor %>"><%= texto %></option><% }) %>
+                    </select>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label small fw-bold mb-1" for="invNombre">Nombre</label>
+                    <input id="invNombre" class="form-control form-control-sm" maxlength="120">
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label small fw-bold mb-1" for="invDetalle">Detalle / Cargo</label>
+                    <input id="invDetalle" class="form-control form-control-sm" maxlength="120" placeholder="Ej.: Presidente FDFF, Gimnasio X">
+                </div>
+                <div class="col-md-2">
+                    <button type="button" id="btnInvitado" class="btn btn-warning btn-sm fw-bold w-100" onclick="agregarInvitado()">Agregar</button>
+                </div>
+            </div>
+            <div id="listaInvitados" class="list-group"></div>
+        </div>
+    </div>
+
     <div id="listaBloques"></div>
 
     <div class="text-end my-3">
@@ -195,8 +224,69 @@ async function guardarPrograma() {
     }
 }
 
+const CATEGORIAS_INVITADO = <%- JSON.stringify(categoriasInvitado).replace(/</g, '\\u003c') %>;
+let invitados = <%- JSON.stringify(invitados).replace(/</g, '\\u003c') %>;
+const listaInvitados = document.getElementById('listaInvitados');
+
+function pintarInvitados() {
+    if (!invitados.length) {
+        listaInvitados.replaceChildren(el('div', 'text-muted small', 'Sin invitados agregados.'));
+        return;
+    }
+    listaInvitados.replaceChildren(...invitados.map(inv => {
+        const fila = el('div', 'list-group-item d-flex justify-content-between align-items-center');
+        const texto = el('div');
+        texto.append(el('span', 'badge bg-secondary text-uppercase me-2', CATEGORIAS_INVITADO[inv.categoria] || inv.categoria), el('strong', '', inv.nombre));
+        if (inv.detalle) texto.append(el('span', 'text-muted small', ' — ' + inv.detalle));
+        fila.append(texto, boton('✕', 'btn-outline-danger', 'Quitar invitado', () => eliminarInvitado(inv)));
+        return fila;
+    }));
+}
+
+async function agregarInvitado() {
+    const nombre = document.getElementById('invNombre').value.trim();
+    if (!nombre) return alert('Escribe un nombre.');
+    const btn = document.getElementById('btnInvitado');
+    btn.disabled = true;
+    try {
+        const resp = await fetch('/eventos/' + EVENTO_ID + '/programa/invitados', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                categoria: document.getElementById('invCategoria').value,
+                nombre,
+                detalle: document.getElementById('invDetalle').value.trim()
+            })
+        });
+        const json = await resp.json();
+        if (!json.estado) return alert('Error: ' + json.mensaje);
+        invitados.push(json.invitado);
+        document.getElementById('invNombre').value = '';
+        document.getElementById('invDetalle').value = '';
+        pintarInvitados();
+    } catch (e) {
+        alert('No se pudo agregar. Revisa la conexión e intenta de nuevo.');
+    } finally {
+        btn.disabled = false;
+    }
+}
+
+async function eliminarInvitado(inv) {
+    if (!confirm('¿Quitar a ' + inv.nombre + ' de los invitados?')) return;
+    try {
+        const resp = await fetch('/eventos/' + EVENTO_ID + '/programa/invitados/' + encodeURIComponent(inv.id), { method: 'DELETE' });
+        const json = await resp.json();
+        if (!json.estado) return alert('Error: ' + json.mensaje);
+        invitados = invitados.filter(x => x.id !== inv.id);
+        pintarInvitados();
+    } catch (e) {
+        alert('No se pudo quitar. Revisa la conexión e intenta de nuevo.');
+    }
+}
+
 window.addEventListener('beforeunload', e => { if (!sinCambios) e.preventDefault(); });
 pintar();
+pintarInvitados();
 </script>
 
 <%- include("../template/footer") %>

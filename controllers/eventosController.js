@@ -90,8 +90,7 @@ const prepararEventoPage = async (req, res) => {
             { data: evento, error: eventoError },
             { data: jueces, error: errJueces },
             { data: relaciones, error: errRel },
-            { data: panelUno },
-            { data: invitadosDB }
+            { data: panelUno }
         ] = await Promise.all([
             supabaseAdmin.from('eventos')
                 .select('id, nombre, estado')
@@ -110,12 +109,7 @@ const prepararEventoPage = async (req, res) => {
                 .select('id, cantidad_jueces')
                 .eq('id_evento', eventoId)
                 .eq('numero_panel', 1)
-                .maybeSingle(),
-
-            supabaseAdmin.from('programa_invitados')
-                .select('id, categoria, nombre, detalle, orden')
-                .eq('evento_id', eventoId)
-                .order('orden', { ascending: true })
+                .maybeSingle()
         ]);
 
         if (eventoError || !evento) throw eventoError || new Error('Evento no encontrado');
@@ -194,8 +188,7 @@ const prepararEventoPage = async (req, res) => {
             evento,
             juecesDisponibles: jueces || [],
             panelActual: panelUno || null,
-            sillasPanel,
-            invitados: invitadosDB || []
+            sillasPanel
         });
     } catch (error) {
         console.error('Error en preparación de evento:', error.message || error);
