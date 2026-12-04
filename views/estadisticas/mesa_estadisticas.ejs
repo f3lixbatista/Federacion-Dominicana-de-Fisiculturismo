@@ -162,7 +162,8 @@ const _BLOQUES = <%- JSON.stringify(
         fase: f.fase,
         esFinal: f.fase === 'final_r1' || f.fase === 'final_r2',
         limiteClasificacion: f.fase === 'eliminatoria' ? 15 : 6,
-        atletas: f.filas
+        atletas: f.filas,
+        desempates: f.desempates
     })))
 ) %>;
 
@@ -321,6 +322,9 @@ function crearPanelEmpate(tablaId, grupo, indice) {
     const est = _estadoBloques[tablaId];
     const nombresGrupo = grupo.map(f => f.a.nombre).join(' vs. ');
 
+    const delJurado = _BLOQUES.find(x => x.tablaId === tablaId).desempates
+        .find(d => d.orden.length === grupo.length && grupo.every(f => d.orden.includes(f.a.dorsal)));
+
     const atletasRP = grupo.map(f => ({ atleta_id: f.a.atleta_id, nombre: f.a.nombre, votos: f.a.votos.filter(v => v !== null && v !== undefined) }));
     const rp = resolverRelativePlacement(atletasRP);
     const valoresPosibles = [...new Set(atletasRP.flatMap(a => a.votos))].sort((x, y) => x - y);
@@ -329,7 +333,21 @@ function crearPanelEmpate(tablaId, grupo, indice) {
         <div class="card-header bg-warning bg-opacity-25 fw-bold">
             <i class="fas fa-exclamation-triangle text-warning me-1"></i> Empate en el lugar ${grupo[0].lugar}° — ${escHtml(nombresGrupo)}
         </div>
-        <div class="card-body">
+        <div class="card-body">`;
+
+    if (delJurado) {
+        const orden = delJurado.orden.map(n => grupo.find(f => f.a.dorsal === n).a);
+        html += `<div class="alert ${delJurado.sigueEmpatado ? 'alert-warning' : 'alert-primary'} py-2 mb-2">
+            <i class="fas fa-gavel me-1"></i> Desempate votado por los jueces (${delJurado.boletas} boletas): ${delJurado.sigueEmpatado ? 'siguen empatados.' : '<strong>' + orden.map(a => escHtml(a.nombre)).join(' → ') + '</strong>'}
+        </div>`;
+        if (!delJurado.sigueEmpatado) {
+            html += `<button type="button" class="btn btn-sm btn-primary mb-3" onclick='aplicarDesempate(${JSON.stringify(tablaId)}, ${JSON.stringify(orden.map(a => a.atleta_id))})'>
+                <i class="fas fa-check me-1"></i> Aplicar la decisión de los jueces
+            </button>`;
+        }
+    }
+
+    html += `
             <p class="small text-muted mb-2">Método de comparación (Relative Placement) — votos ORIGINALES de cada juez, sin ningún recorte:</p>
             <div class="table-responsive mb-2">
                 <table class="table table-sm table-bordered mb-0 text-center">

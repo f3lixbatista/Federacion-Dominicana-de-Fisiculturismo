@@ -1,22 +1,6 @@
 <%- include("../template/cabecera", {tituloWeb: "Presidente de Mesa"}) %>
 
-<%
-/*
-  MIGRACIÓN SUPABASE (ejecutar una vez en SQL Editor si no existe):
-
-  CREATE TABLE IF NOT EXISTS pre_seleccion_top5 (
-    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
-    evento_cat_id UUID NOT NULL REFERENCES eventos_categorias(id) ON DELETE CASCADE,
-    juez_id UUID NOT NULL REFERENCES profiles(id),
-    atleta_id UUID NOT NULL REFERENCES atletas(id),
-    fase TEXT NOT NULL DEFAULT 'semifinal',
-    created_at TIMESTAMPTZ DEFAULT now(),
-    UNIQUE(evento_cat_id, juez_id, atleta_id, fase)
-  );
-
-  ALTER TABLE competidores ADD COLUMN IF NOT EXISTS clasificado_fase BOOLEAN DEFAULT true;
-*/
-%>
+<% const esFinal = faseActual.startsWith('final'); %>
 
 <style>
   .atleta-pm-card {
@@ -36,8 +20,6 @@
   .votos-badge.destacado { background: #ffc107; color: #000; border-color: #ffc107; }
   .top5-bar { height: 5px; background: #e9ecef; border-radius: 3px; }
   .top5-bar-fill { height: 100%; background: #ffc107; border-radius: 3px; transition: width .4s; }
-  .row-elim { border-left: 4px solid #dc3545; opacity: .55; }
-  .row-clasif { border-left: 4px solid #198754; }
   .fase-chip { font-size: .72rem; letter-spacing: 2px; text-transform: uppercase; }
 </style>
 
@@ -53,11 +35,11 @@
       <div class="d-flex gap-2 flex-wrap align-items-center">
         <span class="badge fase-chip fs-6 px-3 py-2
           <%= faseActual==='eliminatoria' ? 'bg-danger' : faseActual==='semifinal' ? 'bg-warning text-dark' : 'bg-success' %>">
-          FASE: <%= faseActual.toUpperCase() %>
+          FASE: <%= faseActual.toUpperCase().replace('_', ' ') %>
         </span>
         <span class="badge bg-secondary"><%= competidores.length %> atletas</span>
         <span class="badge bg-info text-dark"><%= totalJueces %> jueces</span>
-        <% if (faseActual !== 'final') { %>
+        <% if (!esFinal) { %>
           <span class="badge bg-warning text-dark">Clasifica Top <%= limiteClasificacion %></span>
         <% } %>
         <a href="/estadisticas/mesa-computo/<%= catId %>" class="btn btn-outline-warning btn-sm fw-bold">
@@ -85,183 +67,118 @@
     <div class="card-body">
       <p class="text-muted small mb-3">
         Jueces abren la <strong>Vista Juez</strong> en sus tablets y marcan sus 5 favoritos.
-        La barra amarilla indica cuántos jueces eligieron a cada atleta (<%= totalJueces %> jueces en total).
+        Ordenados del más votado al menos votado (<%= totalJueces %> jueces en total).
       </p>
-      <div class="row g-2" id="gridTop5">
-        <% competidores.forEach(c => {
-             const vObj = consenso[c.atleta_id] || { count: 0 };
-             const v    = vObj.count;
-             const pct  = totalJueces > 0 ? Math.round((v / totalJueces) * 100) : 0;
-        %>
-          <div class="col-4 col-sm-3 col-md-2" id="card-<%= c.atleta_id %>">
-            <div class="atleta-pm-card p-2 text-center h-100 <%= v > 0 ? 'en-top5' : '' %>">
-              <div class="votos-badge <%= v >= totalJueces && totalJueces > 0 ? 'destacado' : '' %>" id="badge-<%= c.atleta_id %>"><%= v %></div>
-              <% if (c.foto_url) { %>
-                <img src="<%= c.foto_url %>" style="height:72px;width:100%;object-fit:cover;border-radius:8px;margin-bottom:5px" alt="">
-              <% } else { %>
-                <div style="height:72px;display:flex;align-items:center;justify-content:center">
-                  <i class="fas fa-user fa-2x text-secondary"></i>
-                </div>
-              <% } %>
-              <div class="fw-bold text-warning small">#<%= c.dorsal %></div>
-              <div class="text-truncate" style="font-size:.73rem;font-weight:600"><%= c.nombre %></div>
-              <div class="top5-bar mt-1">
-                <div class="top5-bar-fill" style="width:<%= pct %>%" id="bar-<%= c.atleta_id %>"></div>
-              </div>
-              <small class="text-muted" style="font-size:.68rem" id="pct-<%= c.atleta_id %>"><%= v %>/<%= totalJueces %></small>
-            </div>
-          </div>
-        <% }) %>
+      <div class="alert alert-danger py-2" id="empateTop5" style="display:none">
+        <span class="fw-bold me-2" id="textoEmpate"></span>
+        <button type="button" class="btn btn-sm btn-dark fw-bold" id="btnSugeridos" style="display:none" onclick="llamarTop5AlFrente(true)"></button>
       </div>
+      <div class="row g-2" id="gridTop5"></div>
     </div>
   </div>
   <% } %>
 
-  <!-- ══════ PANEL DE CLASIFICADOS ════════════════════════════════════════ -->
+  <% if (!requiereTop5) { %>
   <div class="card shadow border-0">
-    <div class="card-header bg-success text-white fw-bold d-flex justify-content-between align-items-center flex-wrap gap-2">
-      <span>
-        <i class="fas fa-check-double me-2"></i>
-        <%= faseActual === 'final' ? 'Resultados Finales — Enviar al MC' : `Confirmar Clasificados (Top ${limiteClasificacion})` %>
-      </span>
-      <button class="btn btn-warning btn-sm fw-bold" onclick="enviarClasificadosMC()">
-        <i class="fas fa-microphone me-1"></i>ENVIAR AL MC Y BACKSTAGE
-      </button>
-    </div>
-    <div class="card-body p-0">
-      <p class="text-muted small px-3 pt-2 mb-0">
-        <% if (faseActual === 'final') { %>
-          Tras oficializar en Mesa de Cómputo, envíe los resultados al MC en orden de dorsal y posición final.
-        <% } else { %>
-          Marque quiénes avanzan a la siguiente fase. La lista se enviará al MC en orden de dorsal.
-        <% } %>
-      </p>
-      <div class="table-responsive">
-        <table class="table table-hover align-middle mb-0">
-          <thead class="table-light small">
-            <tr>
-              <th class="ps-3" style="width:50px">
-                <% if (faseActual !== 'final') { %>Clasifica<% } else { %>✓<% } %>
-              </th>
-              <th style="width:60px">#</th>
-              <th>Atleta</th>
-              <th>Provincia</th>
-              <% if (requiereTop5) { %><th>Votos Top 5</th><% } %>
-            </tr>
-          </thead>
-          <tbody>
-            <% competidores.forEach((c, idx) => {
-                 const v             = consenso[c.atleta_id]?.count || 0;
-                 const defClasificado = faseActual === 'final' || idx < limiteClasificacion;
-            %>
-              <tr class="<%= defClasificado ? 'row-clasif' : 'row-elim' %>" id="row-<%= c.atleta_id %>">
-                <td class="ps-3">
-                  <input class="form-check-input check-clasif" type="checkbox"
-                         value="<%= c.atleta_id %>"
-                         <%= defClasificado ? 'checked' : '' %>
-                         onchange="toggleRow(this)">
-                </td>
-                <td class="fw-bold text-warning fs-5">#<%= c.dorsal %></td>
-                <td class="fw-bold"><%= c.nombre %></td>
-                <td class="text-muted small"><%= c.provincia || '—' %></td>
-                <% if (requiereTop5) { %>
-                  <td>
-                    <span class="badge <%= v > 0 ? 'bg-warning text-dark' : 'bg-light text-dark border' %>">
-                      <%= v %> voto<%= v !== 1 ? 's' : '' %>
-                    </span>
-                  </td>
-                <% } %>
-              </tr>
-            <% }) %>
-          </tbody>
-        </table>
-      </div>
-    </div>
+    <div class="card-header bg-success text-white fw-bold"><i class="fas fa-users me-2"></i>Atletas en tarima</div>
+    <ul class="list-group list-group-flush">
+      <% competidores.forEach(c => { %>
+        <li class="list-group-item d-flex align-items-center gap-3">
+          <span class="fw-bold text-warning fs-5">#<%= c.dorsal %></span>
+          <span class="fw-bold"><%= c.nombre %></span>
+          <span class="text-muted small ms-auto"><%= c.provincia || '' %></span>
+        </li>
+      <% }) %>
+    </ul>
   </div>
+  <% } %>
+
+  <p class="text-muted small mt-3">Los clasificados los marca y envía Estadística, con las boletas de los jueces.</p>
 
 </div>
 
-<script src="/js/supabase.js"></script>
 <script>
-const _supabase   = supabase.createClient("<%= SUPABASE_URL %>", "<%= SUPABASE_ANON_KEY %>");
 const catId       = "<%= catId %>";
-const eventoId    = "<%= eventoId %>";
-const faseActual  = "<%= faseActual %>";
 const totalJueces = <%- totalJueces %>;
-const catNombre   = "<%= categoriaNombre.replace(/"/g,'\\\"') %>";
+const TOP5_INICIAL = <%- JSON.stringify({ atletas: top5, empateEnCorte, sugeridos }).replace(/</g, '\\u003c') %>;
 
-// ── Realtime Top 5 ────────────────────────────────────────────────────────────
-_supabase.channel('pm-top5')
-    .on('postgres_changes', {
-        event: '*', schema: 'public', table: 'pre_seleccion_top5',
-        filter: `evento_cat_id=eq.${catId}`
-    }, () => refrescarTop5())
-    .subscribe();
+// ── Top 5, del más votado al menos votado ─────────────────────────────────────
+function crear(etiqueta, clase, texto) {
+    const el = document.createElement(etiqueta);
+    el.className = clase;
+    if (texto !== undefined) el.textContent = texto;
+    return el;
+}
+
+function tarjetaTop5(a, i) {
+    const enTop = i < 5 && a.votos > 0;
+    const col = crear('div', 'col-4 col-sm-3 col-md-2');
+    const card = crear('div', 'atleta-pm-card p-2 text-center h-100' + (enTop ? ' en-top5' : ''));
+    card.appendChild(crear('div', 'votos-badge' + (totalJueces && a.votos >= totalJueces ? ' destacado' : ''), a.votos));
+    if (enTop) card.appendChild(crear('span', 'badge bg-dark position-absolute top-0 start-0 m-1', (i + 1) + '°'));
+    if (a.foto_url) {
+        const img = crear('img', '');
+        img.src = a.foto_url;
+        img.alt = '';
+        img.style.cssText = 'height:72px;width:100%;object-fit:cover;border-radius:8px;margin-bottom:5px';
+        card.appendChild(img);
+    } else {
+        const hueco = crear('div', 'd-flex align-items-center justify-content-center');
+        hueco.style.height = '72px';
+        hueco.appendChild(crear('i', 'fas fa-user fa-2x text-secondary'));
+        card.appendChild(hueco);
+    }
+    card.appendChild(crear('div', 'fw-bold text-warning small', '#' + a.dorsal));
+    const nombre = crear('div', 'text-truncate fw-semibold small', a.nombre);
+    nombre.title = a.nombre;
+    card.appendChild(nombre);
+    const barra = crear('div', 'top5-bar mt-1');
+    const relleno = crear('div', 'top5-bar-fill');
+    relleno.style.width = (totalJueces ? Math.min(100, Math.round(a.votos / totalJueces * 100)) : 0) + '%';
+    barra.appendChild(relleno);
+    card.append(barra, crear('small', 'text-muted', a.votos + '/' + totalJueces));
+    col.appendChild(card);
+    return col;
+}
+
+let top5Pintado = '';
+function pintarTop5(datos) {
+    const grid = document.getElementById('gridTop5');
+    const marca = JSON.stringify(datos);
+    if (!grid || marca === top5Pintado) return;
+    top5Pintado = marca;
+    grid.replaceChildren(...datos.atletas.map(tarjetaTop5));
+    const n = datos.empateEnCorte ? datos.sugeridos.length : 0;
+    document.getElementById('empateTop5').style.display = datos.empateEnCorte ? 'block' : 'none';
+    document.getElementById('textoEmpate').textContent = 'Empate en el 5.º puesto.'
+        + (n ? ' Sugerencia: llamar solo a los primeros ' + n + ' (' + datos.sugeridos.map(d => '#' + d).join(', ') + ').' : '');
+    const boton = document.getElementById('btnSugeridos');
+    boton.style.display = n ? 'inline-block' : 'none';
+    boton.textContent = 'Llamar solo a los ' + n + ' sugeridos';
+}
 
 async function refrescarTop5() {
-    const { data } = await _supabase
-        .from('pre_seleccion_top5')
-        .select('atleta_id')
-        .eq('evento_cat_id', catId);
-
-    const conteo = {};
-    (data || []).forEach(v => { conteo[v.atleta_id] = (conteo[v.atleta_id] || 0) + 1; });
-
-    document.querySelectorAll('[id^="badge-"]').forEach(badge => {
-        const id   = badge.id.replace('badge-', '');
-        const v    = conteo[id] || 0;
-        const pct  = totalJueces > 0 ? Math.round((v / totalJueces) * 100) : 0;
-        badge.textContent = v;
-        badge.classList.toggle('destacado', v >= totalJueces && totalJueces > 0);
-
-        const bar = document.getElementById('bar-' + id);
-        if (bar) bar.style.width = pct + '%';
-        const pctEl = document.getElementById('pct-' + id);
-        if (pctEl) pctEl.textContent = `${v}/${totalJueces}`;
-
-        const card = document.getElementById('card-' + id)?.querySelector('.atleta-pm-card');
-        if (card) card.classList.toggle('en-top5', v > 0);
-    });
+    try {
+        const r = await fetch('/estadisticas/top5/' + catId);
+        if (r.ok && !r.redirected) pintarTop5(await r.json());
+    } catch (e) {
+        console.error('No se pudo actualizar el Top 5:', e);
+    }
 }
 
 // ── Llamar Top 5 al frente ────────────────────────────────────────────────────
-async function llamarTop5AlFrente() {
+async function llamarTop5AlFrente(soloSugeridos) {
     const r = await fetch('/estadisticas/llamar-top5', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ eventoCatId: catId })
+        body: JSON.stringify({ eventoCatId: catId, soloSugeridos: !!soloSugeridos })
     });
     const d = await r.json();
     alert(d.mensaje);
 }
-// El aviso en vivo no está activado para esta tabla: se consulta cada pocos segundos.
+
+pintarTop5(TOP5_INICIAL);
 setInterval(refrescarTop5, 5000);
 
-// ── Rows clasificados ─────────────────────────────────────────────────────────
-function toggleRow(chk) {
-    const row = chk.closest('tr');
-    row.classList.toggle('row-clasif', chk.checked);
-    row.classList.toggle('row-elim', !chk.checked);
-}
-
-// ── Enviar al MC ──────────────────────────────────────────────────────────────
-async function enviarClasificadosMC() {
-    const marcados = Array.from(document.querySelectorAll('.check-clasif:checked')).map(c => c.value);
-    if (!marcados.length) { alert('Marque al menos un atleta.'); return; }
-    if (!confirm(`Enviar ${marcados.length} atletas al MC y Backstage?`)) return;
-
-    const r = await fetch('/estadisticas/enviar-clasificados-mc', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-            eventoCatId: catId,
-            categoriaNombre: catNombre,
-            fase: faseActual,
-            atletasIdsClasificados: marcados
-        })
-    });
-    const d = await r.json();
-    alert(d.ok ? `✅ Lista enviada al MC y Backstage (${marcados.length} atletas).` : 'Error: ' + d.mensaje);
-}
 </script>
 <%- include("../template/footer") %>

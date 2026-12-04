@@ -263,6 +263,23 @@ const eventoId = "<%= evento.id %>";
 let _catActualNombre = "";
 let _atletasActuales = [];
 let _podioActual = null;
+let _podioCat = null;
+
+// La pantalla se escribe por el servidor: el navegador no tiene permiso para modificar eventos.
+async function enviarAPantalla(cuerpo) {
+    try {
+        const resp = await fetch(`/eventos/${eventoId}/broadcast-live/pantalla`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo)
+        });
+        if (resp.status === 403) throw new Error('Tu cuenta no tiene permiso para transmitir.');
+        const json = await resp.json();
+        if (!json.estado) throw new Error(json.mensaje);
+        return true;
+    } catch (e) {
+        alert('NO salió a pantalla: ' + e.message);
+        return false;
+    }
+}
 
 function actualizarEnAire(tipo, texto) {
     document.getElementById('enAireTipo').textContent = tipo.toUpperCase();
@@ -302,7 +319,7 @@ function renderizarAtletas(lista) {
               : '<div style="height:64px;display:flex;align-items:center;justify-content:center;"><i class="fas fa-user fa-2x text-secondary"></i></div>'}
             <div class="fw-bold text-warning small">#${a.numero_atleta}</div>
             <div class="text-truncate" style="font-size:.75rem;color:#ccc">${a.atletas?.nombre || '—'}</div>
-            <button onclick="lanzarAtletaLive('${a.atleta_id}','${a.musica_url||''}','${(a.atletas?.nombre||'').replace(/'/g,"\\'")}','${a.numero_atleta}')"
+            <button onclick="lanzarAtletaLive('${a.id}')"
                     class="btn btn-danger btn-sm w-100 mt-1 fw-bold" style="font-size:.72rem">
               <i class="fas fa-broadcast-tower me-1"></i>AL AIRE
             </button>
@@ -318,19 +335,10 @@ function filtrarAtletas(q) {
     ));
 }
 
-async function lanzarAtletaLive(atletaId, musicaUrl, nombre, dorsal) {
-    await _supabase.from('eventos').update({
-        resultados_en_vivo: {
-            tipo: 'atleta_entrada',
-            atleta_id: atletaId,
-            musica_url: musicaUrl,
-            categoria_nombre: _catActualNombre,
-            nombre_atleta: nombre,
-            dorsal,
-            timestamp: Date.now()
-        }
-    }).eq('id', eventoId);
-    actualizarEnAire('atleta', `#${dorsal} — ${nombre}`);
+async function lanzarAtletaLive(competidorId) {
+    if (!await enviarAPantalla({ tipo: 'atleta_entrada', competidorId })) return;
+    const a = _atletasActuales.find(x => x.id === competidorId);
+    actualizarEnAire('atleta', `#${a.numero_atleta} — ${a.atletas?.nombre || ''}`);
 }
 
 // ─── MENSAJES ────────────────────────────────────────────────────────────────
@@ -345,10 +353,7 @@ async function enviarMensaje() {
     const texto = document.getElementById('textoMensaje').value.trim();
     const estilo = document.getElementById('estiloMensaje').value;
     if (!texto) return;
-    await _supabase.from('eventos').update({
-        resultados_en_vivo: { tipo: 'mensaje', texto, estilo, timestamp: Date.now() }
-    }).eq('id', eventoId);
-    actualizarEnAire('mensaje', texto);
+    if (await enviarAPantalla({ tipo: 'mensaje', texto, estilo })) actualizarEnAire('mensaje', texto);
 }
 
 // ─── PODIO ───────────────────────────────────────────────────────────────────
@@ -363,6 +368,7 @@ async function cargarPodio() {
         .order('posicion_final', { ascending: true });
 
     _podioActual = data || [];
+    _podioCat = { id: catId, nombre: document.getElementById('catPodioSelect').selectedOptions[0]?.text || 'Categoría' };
     const container = document.getElementById('podioPreview');
     if (!_podioActual.length) {
         container.innerHTML = '<div class="col-12 text-center text-muted py-4"><i class="fas fa-exclamation-circle me-1"></i>Sin resultados oficiales publicados para esta categoría.</div>';
@@ -386,30 +392,13 @@ async function cargarPodio() {
 
 async function anunciarPodioEnVivo() {
     if (!_podioActual?.length) return;
-    const catNombre = document.getElementById('catPodioSelect').selectedOptions[0]?.text || 'Categoría';
-    await _supabase.from('eventos').update({
-        resultados_en_vivo: {
-            tipo: 'podio',
-            categoria_nombre: catNombre,
-            top3: _podioActual.map(c => ({
-                posicion: c.posicion_final,
-                nombre: c.atletas?.nombre,
-                provincia: c.atletas?.provincia,
-                preparador: c.atletas?.preparador,
-                dorsal: c.numero_atleta
-            })),
-            timestamp: Date.now()
-        }
-    }).eq('id', eventoId);
-    actualizarEnAire('podio', catNombre + ' — Top 3');
+    if (await enviarAPantalla({ tipo: 'podio', eventoCatId: _podioCat.id })) actualizarEnAire('podio', _podioCat.nombre + ' — Top 3');
 }
 
 // ─── LIMPIAR ─────────────────────────────────────────────────────────────────
 
 async function limpiarPantalla() {
-    await _supabase.from('eventos').update({
-        resultados_en_vivo: { tipo: 'limpiar', timestamp: Date.now() }
-    }).eq('id', eventoId);
+    if (!await enviarAPantalla({ tipo: 'limpiar' })) return;
     actualizarEnAire('vacío', 'Sin señal activa');
     document.getElementById('enAireTipo').textContent = 'VACÍO';
 }
@@ -417,17 +406,9 @@ async function limpiarPantalla() {
 // ─── ESCENAS ─────────────────────────────────────────────────────────────────
 
 async function enviarEscena(nombre) {
-    const escenas = {
-        apertura:    { grad1:'#0d1b4b', grad2:'#1a3a8f' },
-        competencia: { grad1:'#3d0000', grad2:'#8b0000' },
-        podio:       { grad1:'#4a3500', grad2:'#c8a800' },
-        cierre:      { grad1:'#000000', grad2:'#070707' }
-    };
+    if (!await enviarAPantalla({ tipo: 'escena', escena: nombre })) return;
     document.querySelectorAll('.escena-btn').forEach(b => b.classList.remove('activa'));
     document.getElementById('esc-' + nombre)?.classList.add('activa');
-    await _supabase.from('eventos').update({
-        resultados_en_vivo: { tipo: 'escena', nombre, ...escenas[nombre], timestamp: Date.now() }
-    }).eq('id', eventoId);
     actualizarEnAire('escena', nombre.charAt(0).toUpperCase() + nombre.slice(1));
 }
 </script>

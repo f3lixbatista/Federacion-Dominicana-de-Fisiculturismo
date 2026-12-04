@@ -1,5 +1,6 @@
 const { supabase, supabaseAdmin } = require('../config/supabase');
 const { cargarPermisos, getRoles, getCache, AREAS } = require('../services/permisosService');
+const federacion = require('../config/federacion');
 const webpush = require('web-push');
 const { listarEquipo, guardarFunciones, quitarFunciones, crearCuentaEquipo, buscarCuentas } = require('../services/funcionesService');
 
@@ -475,7 +476,7 @@ const validarPagoMembresia = async (req, res) => {
 
         await supabaseAdmin.from('atletas').update({
             estatus_afiliacion:       'habilitado',
-            fecha_ultima_renovacion:  new Date().getFullYear() + '-12-31'
+            fecha_ultima_renovacion:  federacion.hoy()
         }).eq('id', atleta_id);
 
         const { notificarAfiliacionValidada } = require('../services/emailService');

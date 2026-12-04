@@ -5,6 +5,8 @@ const eventosController = require('../controllers/eventosController');
 const estadisticasController = require('../controllers/estadisticasController');
 const programaController = require('../controllers/programaController');
 const boletaController = require('../controllers/boletaController');
+const cambiosController = require('../controllers/cambiosController');
+const porteriaController = require('../controllers/porteriaController');
 const panelesController = require('../controllers/panelesController');
 const atletasController = require('../controllers/atletasController');
 const inscripcionController = require('../controllers/inscripcionController');
@@ -74,6 +76,14 @@ routerEventos.get('/:id/programa', checkPermiso('preparacion', 'editar'), progra
 routerEventos.post('/:id/programa', checkPermiso('preparacion', 'editar'), programaController.guardarPrograma);
 routerEventos.post('/:id/programa/invitados', checkPermiso('preparacion', 'editar'), programaController.agregarInvitado);
 routerEventos.delete('/:id/programa/invitados/:invitadoId', checkPermiso('preparacion', 'editar'), programaController.eliminarInvitado);
+
+// Cambios de categoría hasta que empieza la votación
+routerEventos.get('/:id/cambios', checkPermiso('preparacion', 'editar'), cambiosController.verCambios);
+routerEventos.get('/:id/cambios/atletas', checkPermiso('preparacion', 'editar'), cambiosController.buscarAtletas);
+routerEventos.get('/:id/cambios/elegibles', checkPermiso('preparacion', 'editar'), cambiosController.categoriasElegibles);
+routerEventos.post('/:id/cambios/mover', checkPermiso('preparacion', 'editar'), cambiosController.moverCategoria);
+routerEventos.post('/:id/cambios/quitar', checkPermiso('preparacion', 'editar'), cambiosController.quitarDeCategoria);
+routerEventos.post('/:id/cambios/agregar', checkPermiso('preparacion', 'editar'), cambiosController.agregarACategoria);
 routerEventos.get('/:id/programa-oficial', checkPermiso('programa', 'ver'), eventosController.verProgramaOficial);
 routerEventos.get('/:id/programa-resumido', checkPermiso('programa', 'ver'), eventosController.verProgramaResumido);
 
@@ -90,6 +100,7 @@ routerEventos.post('/:id/inyectar-jueces-mc', checkPermiso('computo', 'editar'),
 const entrarYVolver = (req, res, next) => (res.locals.user ? next() : res.redirect('/login?next=' + encodeURIComponent(req.baseUrl + req.path)));
 routerEventos.get('/:id/votacion', entrarYVolver, checkRole(['admin', 'juez']), boletaController.verBoleta);
 routerEventos.post('/:id/votacion', checkRole(['admin', 'juez']), boletaController.enviarBoleta);
+routerEventos.get('/:id/votacion/avisos', checkRole(['admin', 'juez']), boletaController.verAvisos);
 
 // REPORTE OFICIAL
 routerEventos.get('/:id/reporte-oficial', checkPermiso('reportes', 'ver'), eventosController.verReporteOficial);
@@ -105,12 +116,14 @@ routerEventos.get('/atleta/:idAtleta/evento/:idEvento/certificado-oficial', chec
 
 // BACKSTAGE
 routerEventos.get('/:id/backstage', checkPermiso('backstage', 'ver'), eventosController.verBackstage);
-routerEventos.get('/:id/backstage-seguridad', checkPermiso('backstage', 'ver'), eventosController.verBackstageSeguridad);
-routerEventos.get('/:id/validar-acceso/:idAtleta', checkPermiso('backstage', 'ver'), eventosController.validarAccesoAtleta);
+routerEventos.get('/:id/backstage-seguridad', checkPermiso('backstage', 'ver'), porteriaController.verPorteria);
+routerEventos.get('/:id/porteria/buscar', checkPermiso('backstage', 'ver'), porteriaController.buscarPersonas);
+routerEventos.get('/:id/validar-acceso/:idPersona', checkPermiso('backstage', 'ver'), porteriaController.validarAcceso);
 
 // DJ Y BROADCAST
 routerEventos.get('/:id/dj-consola', checkPermiso('dj', 'ver'), eventosController.verDJConsola);
 routerEventos.get('/:id/broadcast-live', checkPermiso('vmd', 'ver'), eventosController.verBroadcastLive);
+routerEventos.post('/:id/broadcast-live/pantalla', checkPermiso('vmd', 'editar'), eventosController.transmitirPantalla);
 
 // LOWER THIRD: Overlay para OBS/vMix (sin auth)
 routerEventos.get('/:id/lower-third', eventosController.verLowerThird);

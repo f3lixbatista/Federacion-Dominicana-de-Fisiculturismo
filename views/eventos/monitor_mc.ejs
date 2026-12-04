@@ -59,8 +59,8 @@
                 </div>
 
                 <div class="list-group gap-2" id="listaProgramaMC">
-                    <% if(evento.cronograma_mc && evento.cronograma_mc.length > 0) { %>
-                        <% evento.cronograma_mc.forEach((bloque, index) => { %>
+                    <% if(bloques.length > 0) { %>
+                        <% bloques.forEach((bloque, index) => { %>
                             <div class="list-group-item d-flex justify-content-between align-items-center py-3 border-start border-4
                                 <%= bloque.tipo === 'Categoría' ? 'border-primary bg-light' : '' %>
                                 <%= bloque.tipo === 'Protocolo' ? 'border-info' : '' %>

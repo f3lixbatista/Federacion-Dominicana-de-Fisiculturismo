@@ -170,17 +170,12 @@
             </button>
         </div>
     </div>
+
+    <%- include('_desempates', { desempates, jueces, idEvento: eventoId, mesa: { eventoCatId: catRelId }, fase: faseTrabajo, panelId: panelActivo ? panelActivo.id : null }) %>
 </div>
 
-<script src="/js/supabase.js"></script>
 <script src="/js/compu-algo.js"></script>
 <script>
-    const _url = "<%= SUPABASE_URL || '' %>";
-    const _key = "<%= SUPABASE_ANON_KEY || '' %>";
-    const _supabase = window._supabase = (_url && _key) ? supabase.createClient(_url, _key) : null;
-
-    if (!_supabase) console.error("⚠️ Supabase no inicializado. Verifique .env");
-
     let resultadosCalculados = null;
     const idEventoActual = "<%= eventoId %>";
     const faseTrabajo = "<%= faseTrabajo %>";
@@ -236,7 +231,8 @@
         });
 
         // 3. ORDENAR USANDO LIBRERÍA
-        resultadosCalculados = CompuAlgo.ordenarResultados(tablaPosiciones);
+        const aplicado = Desempate.aplicar(CompuAlgo.ordenarResultados(tablaPosiciones), DESEMPATES);
+        resultadosCalculados = aplicado.lista;
 
         // 4. Actualizar Interfaz
         resultadosCalculados.forEach((res) => {
@@ -244,16 +240,23 @@
             fila.querySelector('.cell-posicion').innerText = `${res.lugar}°`;
         });
 
-        document.getElementById('btnEnviarMC').disabled = false;
-        const primeros = new Set(resultadosCalculados.filter(r => r.lugar <= 6).map(r => String(r.dorsal).trim()));
+        const corte = { semifinal: 6, eliminatoria: 15 }[faseTrabajo];
+        const empates = Desempate.empates(resultadosCalculados, { corte, resueltos: aplicado.resueltos });
+        Desempate.pintar(document.getElementById('panelEmpates'), empates, aplicado, faseTrabajo === 'absoluto' ? null : pedirDesempate);
+
+        document.getElementById('btnEnviarMC').disabled = aplicado.pendiente;
+        const primeros = new Set(resultadosCalculados.filter(r => r.lugar <= 6).map(r => String(r.dorsal)));
         document.querySelectorAll('.chk-finalista').forEach(c => { c.checked = primeros.has(c.value); });
-        document.getElementById('btnOficializar').disabled = false;
-        alert("¡Cómputo completado con éxito! Extremos eliminados automáticamente.");
+        document.getElementById('btnOficializar').disabled = aplicado.pendiente;
+        if (aplicado.pendiente) alert("Hay un desempate sin resolver: revisa el aviso debajo de los botones.");
+        else if (empates.length) alert("Cómputo completado, pero HAY EMPATE: revisa el aviso debajo de los botones antes de oficializar.");
+        else alert("¡Cómputo completado con éxito! Extremos eliminados automáticamente.");
     }
 
     async function marcarFinalistas() {
         const dorsales = [...document.querySelectorAll('.chk-finalista:checked')].map(c => Number(c.value));
         if (!dorsales.length || dorsales.length > 6) return alert('Marca entre 1 y 6 finalistas.');
+        if (DESEMPATES.some(d => !d.completo || d.sigueEmpatado)) return alert('Hay un desempate sin resolver. Recibe las boletas o cancélalo antes de marcar finalistas.');
         if (!confirm('¿Pasan a la final los dorsales ' + dorsales.join(', ') + '?')) return;
         const r = await fetch('/estadisticas/marcar-finalistas', {
             method: 'POST',
@@ -321,28 +324,29 @@
     // ENVIAR EN TIEMPO REAL AL TELEPRONTER DEL MC
     async function inyectarResultadosAlMC() {
         if (!resultadosCalculados) return alert("Debe calcular los lugares primero.");
-        if (!_supabase) return alert("Cliente Supabase no disponible.");
 
         const idEvento = document.getElementById('idEvento').value;
         const faseText = document.getElementById('selectFase').options[document.getElementById('selectFase').selectedIndex].text;
 
         // Estructuramos el paquete de datos para la tarima
         const paqueteMC = {
+            eventoCatId: document.getElementById('idCatRel').value,
+            fase: faseTrabajo,
             categoria_nombre: `<%= categoriaNombre %>`, // Usamos backticks para evitar errores con comillas simples
             fase_competencia: faseText,
             atletas: resultadosCalculados.map(r => ({ dorsal: r.dorsal, nombre: r.nombre, lugar: r.lugar }))
         };
 
-        // Hacemos el UPDATE en Supabase. El Realtime se encargará de pitar en la tablet del MC
-        const { error } = await _supabase
-            .from('eventos')
-            .update({ resultados_en_vivo: paqueteMC })
-            .eq('id', idEvento);
-
-        if (error) {
-            alert("Error al transmitir: " + error.message);
-        } else {
-            alert("¡Resultados inyectados en la pantalla del Maestro de Ceremonias exitosamente!");
+        try {
+            const resp = await fetch('/estadisticas/resultados-mc', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ idEvento, ...paqueteMC })
+            });
+            const data = await resp.json();
+            alert(data.mensaje);
+        } catch (e) {
+            alert("Error al transmitir. Revisa la conexión.");
         }
     }
 
@@ -369,6 +373,10 @@
                 const data = await res.json();
                 if (!data.estado) throw new Error(data.mensaje);
                 input.classList.add('border-success', 'border-3');
+                if (data.desempateNuevo) {
+                    alert('Hay empate: el desempate ya salió a la boleta digital de los jueces.');
+                    location.reload();
+                }
             } catch (e) {
                 input.classList.add('border-danger', 'border-3');
                 alert('⚠️ El voto NO se guardó: ' + e.message);

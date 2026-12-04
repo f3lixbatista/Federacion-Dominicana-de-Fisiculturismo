@@ -54,24 +54,29 @@
             <input type="text" id="buscadorAtleta" class="form-control search-dark mb-3"
                    placeholder="🔍  Buscar por dorsal o nombre...">
             <div id="listaAtletas">
-                <% if (competidores.length === 0) { %>
+                <% if (grupos.length === 0) { %>
                     <div class="text-center py-5 text-secondary">
                         <i class="fas fa-user-clock fa-2x mb-3 d-block"></i>
                         Sin competidores aprobados en este evento todavía.
                     </div>
                 <% } else { %>
-                    <% competidores.forEach(comp => { %>
-                        <div class="atleta-row d-flex align-items-center"
-                             data-dorsal="<%= comp.numero_atleta %>"
-                             data-nombre="<%= (comp.atletas?.nombre || '').toLowerCase() %>">
-                            <div class="dorsal-num me-3">#<%= comp.numero_atleta || '?' %></div>
-                            <div class="flex-grow-1">
-                                <div class="nombre-atleta"><%= comp.atletas?.nombre || '—' %></div>
-                                <div class="cat-label"><%= comp.eventos_categorias?.categorias?.nombre || '—' %></div>
-                            </div>
-                            <% if (comp.salida) { %>
-                                <span class="badge bg-success ms-2 small">En Escena</span>
-                            <% } %>
+                    <% grupos.forEach((grupo, i) => { %>
+                        <div class="grupo-salida">
+                            <div class="encabezado-salida fw-bold text-info text-uppercase small pt-3 pb-1 px-2"><%= i + 1 %>. <%= grupo.bloque.nombre %></div>
+                            <% grupo.atletas.forEach(comp => { %>
+                                <div class="atleta-row d-flex align-items-center"
+                                     data-dorsal="<%= comp.numero_atleta %>"
+                                     data-nombre="<%= (comp.atletas?.nombre || '').toLowerCase() %>">
+                                    <div class="dorsal-num me-3">#<%= comp.numero_atleta || '?' %></div>
+                                    <div class="flex-grow-1">
+                                        <div class="nombre-atleta"><%= comp.atletas?.nombre || '—' %></div>
+                                        <div class="cat-label"><%= comp.eventos_categorias?.categorias?.nombre || '—' %></div>
+                                    </div>
+                                    <% if (comp.salida) { %>
+                                        <span class="badge bg-success ms-2 small">En Escena</span>
+                                    <% } %>
+                                </div>
+                            <% }) %>
                         </div>
                     <% }) %>
                 <% } %>
@@ -95,8 +100,8 @@
     <!-- TAB: PROGRAMA / CRONOGRAMA -->
     <div id="panelPrograma" style="display:none;">
         <div class="bs-card p-3">
-            <% if (evento.cronograma_mc && evento.cronograma_mc.length > 0) { %>
-                <% evento.cronograma_mc.forEach((bloque, i) => { %>
+            <% if (bloques.length > 0) { %>
+                <% bloques.forEach((bloque, i) => { %>
                     <div class="atleta-row d-flex align-items-center">
                         <span class="text-secondary me-3 fw-bold" style="min-width:1.5rem;"><%= i+1 %></span>
                         <span class="badge <%= bloque.tipo === 'Categoría' ? 'bg-primary' : 'bg-secondary' %> me-2 fase-badge">
@@ -137,7 +142,11 @@
         document.querySelectorAll('#listaAtletas .atleta-row').forEach(row => {
             const dorsal = normalizarBusquedaFDFF(row.dataset.dorsal);
             const nombre = normalizarBusquedaFDFF(row.dataset.nombre);
-            row.style.display = (!q || dorsal.includes(q) || nombre.includes(q)) ? '' : 'none';
+            // d-flex trae !important: sin la prioridad la fila no se oculta.
+            row.style.setProperty('display', !q || dorsal.includes(q) || nombre.includes(q) ? '' : 'none', 'important');
+        });
+        document.querySelectorAll('#listaAtletas .grupo-salida').forEach(grupo => {
+            grupo.style.display = [...grupo.querySelectorAll('.atleta-row')].some(r => r.style.display !== 'none') ? '' : 'none';
         });
     });
 

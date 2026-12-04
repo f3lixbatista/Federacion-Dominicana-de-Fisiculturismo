@@ -187,7 +187,8 @@
                     <li>Afirmo que nadie me obligó a participar y que lo hago por voluntad propia.</li>
                     <li>Acuerdo respetar las reglas de la IFBB/FDFF y entiendo que si participo en competencias no avaladas, soy pasible de pruebas de dopaje costeadas por mi persona.</li>
                     <li>Apruebo que fotos y videos tomadas durante eventos por fotógrafos acreditados puedan ser utilizadas por la federación sin requerir pago por derecho.</li>
-                    <li>Confirmo que soy mayor de edad y que he leído, entendido y aceptado todas las partes de este documento antes de enviarlo.</li>
+                    <li id="clausulaMayor">Confirmo que soy mayor de edad y que he leído, entendido y aceptado todas las partes de este documento antes de enviarlo.</li>
+                    <li id="clausulaMenor" style="display:none"><strong>Atleta menor de edad:</strong> <%= federacion.clausulaMenor %> La firma del tutor se recoge presencialmente.</li>
                 </ol>
                 <p class="small mb-0"><em>Cualquier cambio o modificación de datos se realizará el día del pesaje oficial. El descargo completo con firma física se entrega al momento de la inscripción presencial.</em></p>
             </div>
@@ -256,6 +257,18 @@
 </div>
 
 <script>
+    // La cláusula 7 cambia si por la fecha de nacimiento es menor de edad.
+    function ajustarClausulaEdad() {
+        const nacio = document.querySelector('[name="nacimiento"]')?.value;
+        const limite = new Date();
+        limite.setFullYear(limite.getFullYear() - <%= federacion.edadMayoria %>);
+        const esMenor = !!nacio && new Date(nacio + 'T00:00:00') > limite;
+        document.getElementById('clausulaMayor').style.display = esMenor ? 'none' : '';
+        document.getElementById('clausulaMenor').style.display = esMenor ? '' : 'none';
+    }
+    ['change', 'focusin'].forEach(evento => document.addEventListener(evento, ajustarClausulaEdad));
+    window.addEventListener('load', ajustarClausulaEdad);
+
     const STORAGE_KEY = 'fdff_afiliacion_borrador';
 
     // Guardar formulario en sessionStorage antes de ir a registrar preparador

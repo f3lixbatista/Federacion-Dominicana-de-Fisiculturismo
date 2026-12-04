@@ -307,6 +307,8 @@ async function rechazarPagoInsc(competidorId) {
                             
                             <p>Para poder participar como competidor en este evento, afirmo que entiendo y estoy de acuerdo con la constitución y las reglas de la IFBB/FDFF, el código de ética y las reglas antidopajes. Entiendo y concuerdo con las siguientes condiciones:</p>
                             
+                            <div class="alert alert-danger fw-bold py-2" id="avisoMenor" style="display:none">ATLETA MENOR DE EDAD: el padre, madre o tutor legal debe estar presente, demostrarlo con documento y firmar el descargo impreso.</div>
+
                             <ol class="ps-3">
                                 <li class="mb-2"><strong>Voluntariedad:</strong> Participo de manera totalmente voluntaria y acepto todas las partes de este documento.</li>
                                 <li class="mb-2"><strong>Descargo de Responsabilidad:</strong> Exonero a la federación, organizadores, jueces, patrocinadores y staff de cualquier reclamación por daños personales, muerte, pérdida de propiedad o gastos durante mi participación.</li>
@@ -314,7 +316,8 @@ async function rechazarPagoInsc(competidorId) {
                                 <li class="mb-2"><strong>No Coacción:</strong> Afirmo que nadie me obligó a participar.</li>
                                 <li class="mb-2"><strong>Reglas y Dopaje:</strong> Acepto ser sometido a pruebas de dopaje sin previo aviso si participo en eventos no avalados, costeando yo mismo dicha prueba.</li>
                                 <li class="mb-2"><strong>Derechos de Imagen:</strong> Autorizo el uso de fotos y videos capturados durante el evento para fines de la federación sin requerir pago por derechos.</li>
-                                <li class="mb-2"><strong>Mayoría de Edad:</strong> Confirmo ser mayor de edad y haber leído y entendido este convenio.</li>
+                                <li class="mb-2" id="clausulaMayor"><strong>Mayoría de Edad:</strong> Confirmo ser mayor de edad y haber leído y entendido este convenio.</li>
+                                <li class="mb-2" id="clausulaMenor" style="display:none"><strong>Atleta Menor de Edad:</strong> <%= federacion.clausulaMenor %></li>
                             </ol>
 
                             <div class="bg-light p-2 border rounded mt-3">
@@ -328,7 +331,7 @@ async function rechazarPagoInsc(competidorId) {
                         <div class="card-footer bg-warning bg-opacity-10 border-top d-flex justify-content-between align-items-center">
                             <div class="form-check mb-0">
                                 <input class="form-check-input border-dark" type="checkbox" id="checkDescargo" style="width: 1.4rem; height: 1.4rem;">
-                                <label class="form-check-label fw-bold ms-2 mt-1" for="checkDescargo" style="cursor: pointer;">
+                                <label class="form-check-label fw-bold ms-2 mt-1" for="checkDescargo" id="textoDescargo" style="cursor: pointer;">
                                     EL ATLETA ACEPTA Y FIRMA ESTE CONVENIO DIGITALMENTE
                                 </label>
                             </div>
@@ -504,6 +507,14 @@ async function abrirModalInscripcion(id, nombre, sexo, fechaNac, estatura, peso,
         let _edad = _hoy.getFullYear() - _nac.getFullYear();
         const _mDiff = _hoy.getMonth() - _nac.getMonth();
         if (_mDiff < 0 || (_mDiff === 0 && _hoy.getDate() < _nac.getDate())) _edad--;
+
+        const esMenor = _edad < <%= federacion.edadMayoria %>;
+        document.getElementById('avisoMenor').style.display = esMenor ? 'block' : 'none';
+        document.getElementById('clausulaMayor').style.display = esMenor ? 'none' : '';
+        document.getElementById('clausulaMenor').style.display = esMenor ? '' : 'none';
+        document.getElementById('textoDescargo').textContent = esMenor
+            ? 'EL ATLETA Y SU PADRE, MADRE O TUTOR LEGAL ACEPTAN Y FIRMAN ESTE CONVENIO'
+            : 'EL ATLETA ACEPTA Y FIRMA ESTE CONVENIO DIGITALMENTE';
 
         // Guardado para poder re-renderizar categorias si el staff corrige peso/estatura
         // en el pesaje (ver _onCambioPesoEstatura).

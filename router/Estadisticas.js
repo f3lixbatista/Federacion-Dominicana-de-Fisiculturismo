@@ -4,6 +4,7 @@ const { checkPermiso } = require('../middlewares/auth');
 const estadisticasController = require('../controllers/estadisticasController');
 const absolutosController = require('../controllers/absolutosController');
 const boletaController = require('../controllers/boletaController');
+const desempateController = require('../controllers/desempateController');
 
 // 1. VISTA PRINCIPAL DE ESTADÍSTICAS (LISTAR CATEGORÍAS/EVENTOS)
 router.get('/', estadisticasController.listarEstadisticas);
@@ -26,7 +27,7 @@ router.post('/oficializar-absoluto', checkPermiso('computo', 'editar'), absoluto
 router.post('/absoluto-mc', checkPermiso('computo', 'editar'), absolutosController.enviarAbsolutoMC);
 
 // 10. PANEL DEL PRESIDENTE DE MESA
-router.get('/presidente-mesa/:eventoCatId', checkPermiso('computo', 'ver'), estadisticasController.verPresidenteMesa);
+router.get('/presidente-mesa/:eventoCatId', checkPermiso('computo', 'ver'), estadisticasController.soloEstadisticaOPresidente, estadisticasController.verPresidenteMesa);
 
 // 13. COMPARACIÓN TOP 5 — Vista del Juez (tablet)
 router.get('/comparacion/:eventoCatId', checkPermiso('computo', 'ver'), estadisticasController.verComparacionJuez);
@@ -34,11 +35,15 @@ router.get('/comparacion/:eventoCatId', checkPermiso('computo', 'ver'), estadist
 // 14. GUARDAR SELECCIÓN TOP 5 DE UN JUEZ
 router.post('/guardar-top5', checkPermiso('computo', 'crear'), estadisticasController.guardarTop5);
 
-router.post('/llamar-top5', checkPermiso('computo', 'crear'), estadisticasController.llamarTop5);
+router.post('/llamar-top5', checkPermiso('computo', 'crear'), estadisticasController.soloEstadisticaOPresidente, estadisticasController.llamarTop5);
+router.get('/top5/:eventoCatId', checkPermiso('computo', 'ver'), estadisticasController.soloEstadisticaOPresidente, estadisticasController.obtenerTop5);
+router.post('/pedir-desempate', checkPermiso('computo', 'editar'), desempateController.pedirDesempate);
+router.post('/cancelar-desempate', checkPermiso('computo', 'editar'), desempateController.cancelarDesempate);
 router.post('/marcar-finalistas', checkPermiso('computo', 'editar'), estadisticasController.marcarFinalistas);
 
 // 15. ENVIAR CLASIFICADOS AL MC Y BACKSTAGE
 router.post('/enviar-clasificados-mc', checkPermiso('computo', 'editar'), estadisticasController.enviarClasificadosMC);
+router.post('/resultados-mc', checkPermiso('computo', 'editar'), estadisticasController.enviarResultadosMC);
 
 // COLA DE RESULTADOS FINALES (Mesa de Estadísticas → Monitor MC, por tandas)
 router.post('/agregar-cola-resultados', checkPermiso('computo', 'editar'), estadisticasController.agregarColaResultados);

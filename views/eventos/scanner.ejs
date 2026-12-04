@@ -25,11 +25,15 @@
             <p class="text-secondary small mb-0"><%= evento.nombre %></p>
         </div>
 
+        <input type="search" id="buscarPersona" class="form-control form-control-lg mb-2" autocomplete="off"
+               placeholder="Buscar por nombre, cédula o ID FDFF">
+        <div id="resultadosBusqueda" class="list-group mb-3"></div>
+
         <!-- ÁREA DEL ESCÁNER -->
         <div id="panelScanner">
             <div id="reader" class="mb-3"></div>
             <p class="text-center text-secondary small">
-                <i class="fas fa-qrcode me-1"></i> Apunte el QR de la boleta del atleta
+                <i class="fas fa-qrcode me-1"></i> Apunte el QR del carnet o la boleta, o busque arriba
             </p>
         </div>
 
@@ -51,8 +55,18 @@
     let scanner = null;
     let procesando = false;
 
+    async function detenerScanner() {
+        const actual = scanner;
+        scanner = null;
+        // stop() lanza (no rechaza) si la cámara nunca llegó a arrancar.
+        try { await actual?.stop(); } catch (e) {}
+    }
+
     function iniciarScanner() {
         procesando = false;
+        // Sin la librería (sin internet) queda el buscador.
+        if (!window.Html5Qrcode) return;
+        document.getElementById('reader').innerHTML = '';
         scanner = new Html5Qrcode("reader");
         scanner.start(
             { facingMode: "environment" },
@@ -69,34 +83,74 @@
         if (procesando) return;
         procesando = true;
 
-        // Detener scanner mientras mostramos resultado
-        if (scanner) {
-            await scanner.stop().catch(() => {});
-            scanner = null;
-        }
+        await detenerScanner();
         document.getElementById('panelScanner').style.display = 'none';
 
-        // Extraer el atletaId de la URL escaneada
         // El QR tiene formato: http://host/inscripcion/:atletaId
-        const partes = decodedText.split('/');
-        const atletaId = partes[partes.length - 1];
+        const id = decodedText.split(/[?#]/)[0].split('/').pop();
 
-        if (!atletaId || atletaId.length < 10) {
+        if (!id || id.length < 10) {
             mostrarError('QR inválido o no reconocido.');
             return;
         }
 
-        mostrarCargando();
+        await verificar(id);
+    }
 
+    async function verificar(id) {
+        mostrarCargando();
         try {
-            const resp = await fetch(`/eventos/${idEvento}/validar-acceso/${atletaId}`);
-            if (!resp.ok) throw new Error('Error de servidor (' + resp.status + ')');
-            const data = await resp.json();
-            mostrarResultado(data);
+            const resp = await fetch(`/eventos/${idEvento}/validar-acceso/${encodeURIComponent(id)}`);
+            if (resp.redirected) throw new Error('La sesión venció: vuelve a entrar.');
+            mostrarResultado(await resp.json());
         } catch (e) {
             mostrarError('Error de conexión: ' + e.message);
         }
     }
+
+    async function elegirPersona(id) {
+        procesando = true;
+        await detenerScanner();
+        document.getElementById('panelScanner').style.display = 'none';
+        document.getElementById('resultadosBusqueda').replaceChildren();
+        document.getElementById('buscarPersona').value = '';
+        await verificar(id);
+    }
+
+    let espera = null;
+    document.getElementById('buscarPersona').addEventListener('input', (e) => {
+        clearTimeout(espera);
+        const texto = e.target.value.trim();
+        espera = setTimeout(async () => {
+            const caja = document.getElementById('resultadosBusqueda');
+            if (texto.length < 3) return caja.replaceChildren();
+            try {
+                const { personas } = await (await fetch(`/eventos/${idEvento}/porteria/buscar?q=${encodeURIComponent(texto)}`)).json();
+                caja.replaceChildren(...personas.map(p => {
+                    const boton = document.createElement('button');
+                    boton.type = 'button';
+                    boton.className = 'list-group-item list-group-item-action list-group-item-dark';
+                    const nombre = document.createElement('div');
+                    nombre.className = 'fw-bold';
+                    nombre.textContent = p.nombre;
+                    const detalle = document.createElement('div');
+                    detalle.className = 'small';
+                    detalle.textContent = [p.inscrito ? 'Inscrito' : '', p.equipo ? 'Equipo' : '', p.detalle].filter(Boolean).join(' · ');
+                    boton.append(nombre, detalle);
+                    boton.onclick = () => elegirPersona(p.id);
+                    return boton;
+                }));
+                if (!personas.length) {
+                    const vacio = document.createElement('div');
+                    vacio.className = 'list-group-item list-group-item-dark small';
+                    vacio.textContent = 'Sin resultados: no está en el sistema.';
+                    caja.appendChild(vacio);
+                }
+            } catch (error) {
+                console.error('No se pudo buscar:', error);
+            }
+        }, 300);
+    });
 
     function mostrarCargando() {
         document.getElementById('resultado').style.display = 'block';
@@ -107,9 +161,12 @@
             </div>`;
     }
 
+    const esc = (t) => String(t ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+
     function mostrarResultado(data) {
+        if (!data.ok) return mostrarError(data.mensaje);
         const acceso = data.acceso;
-        const atleta = data.atleta || {};
+        const persona = data.persona;
         const parts  = data.participaciones || [];
 
         // Sonido
@@ -128,41 +185,34 @@
         const titulo = acceso ? 'ACCESO AUTORIZADO' : 'ACCESO DENEGADO';
         const colorTitulo = acceso ? 'text-success' : 'text-danger';
 
-        const fotoHtml = atleta.foto_url
-            ? `<img src="${atleta.foto_url}" class="foto-atleta me-3" alt="Foto">`
+        const fotoHtml = persona.foto_url
+            ? `<img src="${esc(persona.foto_url)}" class="foto-atleta me-3" alt="Foto">`
             : `<div class="foto-atleta me-3 bg-secondary d-flex align-items-center justify-content-center text-white" style="font-size:2rem;"><i class="fas fa-user"></i></div>`;
 
         const dorsalesHtml = parts.map(p => `
             <div class="d-flex align-items-center mb-2 py-2 border-bottom border-secondary">
-                <div class="dorsal-badge bg-warning text-dark me-3">#${p.dorsal || '—'}</div>
-                <div class="flex-grow-1">
-                    <div class="fw-bold text-white small">${p.categoria || '—'}</div>
-                    <div class="mt-1">
-                        <span class="badge ${p.pesaje === 'aprobado' ? 'bg-success' : 'bg-warning text-dark'} me-1">
-                            <i class="fas fa-weight me-1"></i>${p.pesaje === 'aprobado' ? 'Pesaje OK' : 'Sin pesaje'}
-                        </span>
-                        <span class="badge ${p.pago ? 'bg-success' : 'bg-danger'}">
-                            <i class="fas fa-dollar-sign me-1"></i>${p.pago ? 'Pago OK' : 'Sin pago'}
-                        </span>
-                    </div>
-                </div>
+                <div class="dorsal-badge bg-warning text-dark me-3">#${esc(p.dorsal || '—')}</div>
+                <div class="flex-grow-1 fw-bold text-white small">${esc(p.categoria)}</div>
             </div>`).join('');
+
+        const avisosHtml = (data.avisos || []).map(a => `<span class="badge bg-warning text-dark me-1 mb-2">${esc(a)}</span>`).join('');
 
         document.getElementById('resultado').innerHTML = `
             <div class="resultado-card p-4 ${clase} text-white mb-3">
                 <div class="text-center mb-3">
                     <i class="${icono} fa-3x mb-2 d-block"></i>
                     <h4 class="fw-bold ${colorTitulo} mb-1">${titulo}</h4>
-                    <p class="text-secondary small mb-0">${data.mensaje}</p>
+                    <p class="text-white-50 small mb-0">${esc(data.mensaje)}</p>
                 </div>
                 <div class="d-flex align-items-center mb-3 p-3 bg-black bg-opacity-25 rounded-3">
                     ${fotoHtml}
                     <div>
-                        <h5 class="fw-bold mb-0 text-white">${atleta.nombre || '—'}</h5>
-                        <small class="text-secondary">${atleta.cedula ? 'C.I. ' + atleta.cedula : ''}</small>
+                        <h5 class="fw-bold mb-0 text-white">${esc(persona.nombre)}</h5>
+                        <small class="text-secondary">${persona.cedula ? 'C.I. ' + esc(persona.cedula) : ''}</small>
                     </div>
                 </div>
-                ${parts.length > 0 ? `<div>${dorsalesHtml}</div>` : ''}
+                ${avisosHtml}
+                ${dorsalesHtml}
             </div>`;
 
         document.getElementById('panelSiguiente').style.display = 'block';
@@ -175,7 +225,7 @@
             <div class="resultado-card p-4 acceso-deny text-white mb-3 text-center">
                 <i class="fas fa-exclamation-triangle fa-3x text-danger mb-3 d-block"></i>
                 <h5 class="fw-bold text-danger">Error de Lectura</h5>
-                <p class="text-secondary small">${msg}</p>
+                <p class="text-secondary small">${esc(msg)}</p>
             </div>`;
         document.getElementById('panelSiguiente').style.display = 'block';
     }
@@ -188,7 +238,6 @@
         iniciarScanner();
     }
 
-    // Arrancar al cargar
     iniciarScanner();
 </script>
 

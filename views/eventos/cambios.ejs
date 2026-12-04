@@ -1,0 +1,225 @@
+<%- include("../template/cabecera", {tituloWeb: "Cambios de categoría"}) %>
+
+<div class="container my-4">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+        <div>
+            <h3 class="fw-bold mb-0"><i class="fas fa-exchange-alt text-primary me-2"></i>Cambios de categoría</h3>
+            <div class="text-muted"><%= evento.nombre %></div>
+        </div>
+        <a href="/eventos/<%= evento.id %>/centro-mando" class="btn btn-outline-dark btn-sm"><i class="fas fa-arrow-left me-1"></i>Centro de Mando</a>
+    </div>
+
+    <div class="alert alert-info small">
+        Los números no se mueven: quien cambia conserva el suyo, quien sale libera el suyo y quien entra recibe el que sigue al último.
+        Una categoría se cierra a los cambios cuando empieza su votación.
+    </div>
+
+    <% if (!permitido) { %>
+        <div class="alert alert-warning fw-bold">Con el evento en estado «<%= evento.estado %>» no se hacen cambios.</div>
+    <% } else { %>
+        <div class="card shadow-sm mb-4">
+            <div class="card-body">
+                <label class="fw-bold mb-2" for="buscarNuevo"><i class="fas fa-user-plus me-1"></i>Agregar un atleta a una categoría</label>
+                <input type="search" id="buscarNuevo" class="form-control" placeholder="Nombre, cédula o ID FDFF (mínimo 3 letras)" autocomplete="off">
+                <div class="list-group mt-2" id="resultadosNuevo"></div>
+            </div>
+        </div>
+    <% } %>
+
+    <input type="search" id="filtro" class="form-control mb-3" placeholder="Filtrar inscritos por número, nombre, ID o categoría">
+
+    <% grupos.forEach(g => { %>
+        <div class="card shadow-sm mb-3 grupo">
+            <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <span class="fw-bold"><%= g.nombre %></span>
+                <span>
+                    <% if (g.conVotos) { %><span class="badge bg-secondary"><i class="fas fa-lock me-1"></i>Con votos</span><% } %>
+                    <% if (!g.abierta) { %><span class="badge bg-dark">Cerrada o fusionada</span><% } %>
+                    <span class="badge bg-light text-dark border"><%= g.filas.length %></span>
+                </span>
+            </div>
+            <ul class="list-group list-group-flush">
+                <% g.filas.forEach(f => { %>
+                    <li class="list-group-item d-flex align-items-center gap-3 flex-wrap inscrito"
+                        data-texto="<%= (f.numero_atleta || '') + ' ' + (f.atletas?.nombre || '') + ' ' + (f.atletas?.idfdff || '') + ' ' + (f.atletas?.cedula || '') + ' ' + g.nombre %>">
+                        <span class="fw-bold fs-4 text-primary" style="min-width:56px;"><%= f.numero_atleta || '—' %></span>
+                        <span class="flex-grow-1">
+                            <span class="fw-bold d-block"><%= f.atletas?.nombre || 'Atleta' %></span>
+                            <span class="small text-muted"><%= f.atletas?.idfdff || '' %></span>
+                            <% if (f.estatus_pesaje !== 'aprobado') { %><span class="badge bg-warning text-dark">Pesaje: <%= f.estatus_pesaje || 'pendiente' %></span><% } %>
+                        </span>
+                        <% if (permitido && !g.conVotos) { %>
+                            <button type="button" class="btn btn-sm btn-primary btn-mover" data-id="<%= f.id %>">Cambiar categoría</button>
+                            <button type="button" class="btn btn-sm btn-outline-danger btn-quitar" data-id="<%= f.id %>" data-pagado="<%= f.pago_validado ? 1 : 0 %>"
+                                    data-resumen="<%= (f.atletas?.nombre || 'Atleta') + ' de «' + g.nombre + '»' %>">Quitar</button>
+                        <% } %>
+                    </li>
+                <% }) %>
+            </ul>
+        </div>
+    <% }) %>
+    <% if (!grupos.length) { %><div class="alert alert-warning">Este evento todavía no tiene inscritos.</div><% } %>
+</div>
+
+<div class="modal fade" id="modalCategoria" tabindex="-1">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div>
+                    <h5 class="modal-title fw-bold" id="modalTitulo"></h5>
+                    <div class="small text-muted" id="modalDatos"></div>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body">
+                <h6 class="fw-bold text-success">Categorías que le corresponden</h6>
+                <div class="list-group mb-3" id="listaElegibles"></div>
+                <details>
+                    <summary class="fw-bold text-muted">Categorías que no le corresponden</summary>
+                    <ul class="list-group mt-2" id="listaNoElegibles"></ul>
+                </details>
+            </div>
+            <div class="modal-footer justify-content-between">
+                <div style="display:none" id="cajaPareja">
+                    <label class="small fw-bold" for="selectPareja">Pareja</label>
+                    <select id="selectPareja" class="form-select form-select-sm"></select>
+                </div>
+                <button type="button" class="btn btn-primary fw-bold ms-auto" id="btnConfirmar" disabled>Confirmar</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+const BASE = '/eventos/<%= evento.id %>/cambios';
+let pedido = null;
+let destino = null;
+let modal = null;
+
+const nodo = (etiqueta, clase, texto) => {
+    const el = document.createElement(etiqueta);
+    el.className = clase;
+    if (texto !== undefined) el.textContent = texto;
+    return el;
+};
+
+async function pedir(url, cuerpo) {
+    const resp = await fetch(url, cuerpo ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo) } : undefined);
+    if (resp.status === 403) throw new Error('Tu cuenta no tiene permiso para esta acción.');
+    const json = await resp.json();
+    if (json.estado === false) throw new Error(json.mensaje || 'No se pudo completar.');
+    return json;
+}
+
+function terminar(r) {
+    alert(r.mensaje + (r.avisos?.length ? '\n\n• ' + r.avisos.join('\n• ') : ''));
+    location.reload();
+}
+
+async function abrirCategorias(nuevoPedido) {
+    pedido = nuevoPedido;
+    destino = null;
+    try {
+        const consulta = pedido.competidorId ? 'competidorId=' + pedido.competidorId : 'atletaId=' + pedido.atletaId;
+        const d = await pedir(BASE + '/elegibles?' + consulta);
+        const a = d.atleta;
+        document.getElementById('modalTitulo').textContent = (pedido.competidorId ? 'Cambiar de categoría: ' : 'Agregar a: ') + a.nombre;
+        document.getElementById('modalDatos').textContent = [a.idfdff, a.sexo, a.peso ? a.peso + ' kg' : 'sin peso', a.estatura ? a.estatura + ' cm' : 'sin estatura',
+            a.fecha_nacimiento ? 'nacido ' + a.fecha_nacimiento : 'sin fecha de nacimiento', d.actuales.length ? 'inscrito en: ' + d.actuales.join(', ') : 'sin inscripciones']
+            .filter(Boolean).join(' · ');
+
+        const elegibles = d.categorias.filter(c => !c.motivos.length);
+        document.getElementById('listaElegibles').replaceChildren(...(elegibles.length ? elegibles.map(c => {
+            const boton = nodo('button', 'list-group-item list-group-item-action d-flex justify-content-between');
+            boton.type = 'button';
+            boton.append(nodo('span', 'fw-bold', c.nombre), nodo('span', 'badge bg-light text-dark border', c.competidores + ' competidores'));
+            boton.onclick = () => elegir(c, boton);
+            return boton;
+        }) : [nodo('div', 'list-group-item text-muted', 'No hay ninguna otra categoría para este atleta. Si el peso o la estatura cambiaron, corrígelos en pesaje.')]));
+        document.getElementById('listaNoElegibles').replaceChildren(...d.categorias.filter(c => c.motivos.length).map(c => {
+            const li = nodo('li', 'list-group-item');
+            li.append(nodo('div', 'fw-bold text-muted', c.nombre), nodo('div', 'small text-danger', c.motivos.join(' ')));
+            return li;
+        }));
+
+        document.getElementById('cajaPareja').style.display = 'none';
+        document.getElementById('btnConfirmar').disabled = true;
+        modal ||= new bootstrap.Modal(document.getElementById('modalCategoria'));
+        modal.show();
+    } catch (e) {
+        alert(e.message);
+    }
+}
+
+function elegir(categoria, boton) {
+    destino = categoria;
+    document.querySelectorAll('#listaElegibles .list-group-item').forEach(b => b.classList.toggle('active', b === boton));
+    const caja = document.getElementById('cajaPareja');
+    caja.style.display = categoria.parejas ? 'block' : 'none';
+    document.getElementById('selectPareja').replaceChildren(new Option('Su pareja aún no está inscrita', ''),
+        ...(categoria.parejas || []).map(p => new Option((p.numero ? '#' + p.numero + ' ' : '') + p.nombre, p.id)));
+    document.getElementById('btnConfirmar').disabled = false;
+}
+
+document.getElementById('btnConfirmar').addEventListener('click', async (e) => {
+    if (!destino || !confirm('¿Confirmar «' + destino.nombre + '»?')) return;
+    e.target.disabled = true;
+    try {
+        terminar(await pedir(BASE + (pedido.competidorId ? '/mover' : '/agregar'), {
+            ...pedido, destinoId: destino.id, parejaId: destino.parejas ? document.getElementById('selectPareja').value || null : null
+        }));
+    } catch (error) {
+        alert(error.message);
+        e.target.disabled = false;
+    }
+});
+
+document.querySelectorAll('.btn-mover').forEach(b => b.addEventListener('click', () => abrirCategorias({ competidorId: b.dataset.id })));
+
+document.querySelectorAll('.btn-quitar').forEach(b => b.addEventListener('click', async () => {
+    const aviso = b.dataset.pagado === '1' ? '\n\nOJO: esta inscripción tiene el pago validado; revisa el cobro.' : '';
+    if (!confirm('¿Quitar a ' + b.dataset.resumen + '? Su número desaparece y los demás no cambian.' + aviso)) return;
+    b.disabled = true;
+    try {
+        terminar(await pedir(BASE + '/quitar', { competidorId: b.dataset.id }));
+    } catch (e) {
+        alert(e.message);
+        b.disabled = false;
+    }
+}));
+
+let espera = null;
+document.getElementById('buscarNuevo')?.addEventListener('input', (e) => {
+    clearTimeout(espera);
+    const texto = e.target.value.trim();
+    espera = setTimeout(async () => {
+        const caja = document.getElementById('resultadosNuevo');
+        if (texto.length < 3) return caja.replaceChildren();
+        try {
+            const { atletas } = await pedir(BASE + '/atletas?q=' + encodeURIComponent(texto));
+            caja.replaceChildren(...(atletas.length ? atletas.map(a => {
+                const boton = nodo('button', 'list-group-item list-group-item-action d-flex justify-content-between');
+                boton.type = 'button';
+                boton.append(nodo('span', 'fw-bold', a.nombre), nodo('span', 'small text-muted', [a.idfdff, a.cedula].filter(Boolean).join(' · ')));
+                boton.onclick = () => abrirCategorias({ atletaId: a.id });
+                return boton;
+            }) : [nodo('div', 'list-group-item text-muted', 'Sin resultados entre los afiliados habilitados.')]));
+        } catch (error) {
+            alert(error.message);
+        }
+    }, 300);
+});
+
+document.getElementById('filtro').addEventListener('input', (e) => {
+    const palabras = normalizarBusquedaFDFF(e.target.value).trim().split(/\s+/);
+    document.querySelectorAll('.inscrito').forEach(li => {
+        const texto = normalizarBusquedaFDFF(li.dataset.texto);
+        li.style.setProperty('display', palabras.every(p => texto.includes(p)) ? '' : 'none', 'important');
+    });
+    document.querySelectorAll('.grupo').forEach(g => {
+        g.style.display = [...g.querySelectorAll('.inscrito')].some(li => li.style.display !== 'none') ? '' : 'none';
+    });
+});
+</script>
+
+<%- include("../template/footer") %>

@@ -1,6 +1,8 @@
 const { supabase, supabaseAdmin } = require('../config/supabase');
 const { tienePermiso } = require('../services/permisosService');
 const { agruparAbsolutos } = require('./absolutosController');
+const { erroresFisicos, calcularEdad } = require('../services/elegibilidadService');
+const federacion = require('../config/federacion');
 
 const inscripcionPage = async (req, res) => {
     try {
@@ -206,7 +208,7 @@ const inscripcionAtletaPage = async (req, res) => {
 
         eventoEspecifico.eventos_categorias.sort((a, b) => (a.orden_secuencia_categoria || 0) - (b.orden_secuencia_categoria || 0));
         const noElegibles = atleta
-            ? eventoEspecifico.eventos_categorias.filter(r => r.categorias && _erroresFisicos(atleta, r.categorias).length).map(r => r.id)
+            ? eventoEspecifico.eventos_categorias.filter(r => r.categorias && erroresFisicos(atleta, r.categorias).length).map(r => r.id)
             : [];
 
         // Categorías inscritas + estado del comprobante
@@ -404,63 +406,6 @@ const detalleInscripcion = async (req, res) => {
     }
 };
 
-// Disciplinas con formula propia de relacion talla-peso (peso maximo = estatura
-// - offset), verificadas contra las tablas oficiales FDFF:
-// - "Men's Physique Clásico": formula unica (sin clases), offset 105.
-// - Las demas: el offset varia POR BANDA de estatura (Class A..I de la tabla
-//   oficial), pero esas bandas NO son categorias/podios separados — son solo
-//   un filtro de elegibilidad de peso. Las categorias reales a disputar son
-//   unica y exclusivamente las que aparecen en los afiches (ver CLAUDE.md
-//   "Elegibilidad física"): p.ej. "Fisiculturismo Clásico" (Men's Classic
-//   Bodybuilding) es UNA sola categoria Open pese a que la tabla tiene 7
-//   bandas; "Classic Physique" son 2 categorias (Hasta/Sobre 172cm) pese a
-//   que la tabla tiene 7 bandas propias. Por eso el offset se resuelve
-//   SIEMPRE por la estatura real del atleta, nunca por la categoria elegida.
-// Las disciplinas con parametro 'peso'/'estatura'/'ambos' que NO estan aquí ya
-// tienen su rango exacto guardado en la propia categoria (peso_min/max, estatura_min/max).
-const _OFFSET_UNICO = {
-    "men's physique clasico": 105,
-    "men's physique clasico principiante": 105
-};
-const _BANDAS_TALLA_PESO = {
-    "men's classic physique": [
-        { max: 168, offset: 96 }, { max: 171, offset: 94 }, { max: 175, offset: 92 },
-        { max: 180, offset: 89 }, { max: 188, offset: 87 }, { max: 196, offset: 85 }, { max: Infinity, offset: 83 }
-    ],
-    "men's classic physique principiante": [
-        { max: 168, offset: 96 }, { max: 171, offset: 94 }, { max: 175, offset: 92 },
-        { max: 180, offset: 89 }, { max: 188, offset: 87 }, { max: 196, offset: 85 }, { max: Infinity, offset: 83 }
-    ],
-    "men's classic bodybuilding": [
-        { max: 168, offset: 100 }, { max: 171, offset: 98 }, { max: 175, offset: 96 },
-        { max: 180, offset: 93 }, { max: 188, offset: 91 }, { max: 196, offset: 89 }, { max: Infinity, offset: 87 }
-    ],
-    "men's classic bodybuilding principiante": [
-        { max: 168, offset: 100 }, { max: 171, offset: 98 }, { max: 175, offset: 96 },
-        { max: 180, offset: 93 }, { max: 188, offset: 91 }, { max: 196, offset: 89 }, { max: Infinity, offset: 87 }
-    ],
-    "men's games classic": [
-        { max: 162, offset: 102 }, { max: 165, offset: 101 }, { max: 168, offset: 100 }, { max: 171, offset: 99 },
-        { max: 175, offset: 98 }, { max: 180, offset: 96 }, { max: 188, offset: 95 }, { max: 196, offset: 94 }, { max: Infinity, offset: 93 }
-    ]
-};
-
-function _normDiscValidacion(s) {
-    var chars = [0x2018, 0x2019, 0x02BC, 0x00B4, 0x0060].map(function(c){ return String.fromCharCode(c); });
-    var re = new RegExp('[' + chars.join('') + ']', 'g');
-    var reDiacriticos = new RegExp('[' + String.fromCharCode(0x0300) + '-' + String.fromCharCode(0x036f) + ']', 'g');
-    return (s || '').toString().toLowerCase().replace(re, "'")
-        .normalize('NFD').replace(reDiacriticos, '').trim();
-}
-
-function _offsetRelacion(disc, estatura) {
-    if (_OFFSET_UNICO[disc] != null) return _OFFSET_UNICO[disc];
-    var bandas = _BANDAS_TALLA_PESO[disc];
-    if (!bandas || estatura == null) return null;
-    var banda = bandas.find(function(b) { return estatura <= b.max; });
-    return (banda || bandas[bandas.length - 1]).offset;
-}
-
 // Bloqueo real: el atleta debe caer estrictamente dentro del peso/estatura de la
 // categoria elegida (o cumplir la formula de relacion talla-peso). Si no hay dato
 // de peso/estatura del atleta o de la categoria, no se bloquea esa dimension.
@@ -473,45 +418,7 @@ async function _validarElegibilidadFisica(atleta, eventoCatIds) {
         .in('id', eventoCatIds);
     if (error) throw error;
 
-    return (seleccionadas || []).flatMap(ec => _erroresFisicos(atleta, ec.categorias || {}));
-}
-
-function _erroresFisicos(atleta, cat) {
-    const errores = [];
-
-    // Estatura: se respeta el rango de la clase (Class A/B/...) si la categoria lo define,
-    // sea cual sea el parametro (aplica tambien a Men's Classic Physique).
-    if (atleta.estatura) {
-        if (cat.estatura_min != null && atleta.estatura < cat.estatura_min) {
-            errores.push(`"${cat.nombre}": estatura ${atleta.estatura}cm está por debajo del mínimo (${cat.estatura_min}cm).`);
-        }
-        if (cat.estatura_max != null && cat.estatura_max < 1000 && atleta.estatura > cat.estatura_max) {
-            errores.push(`"${cat.nombre}": estatura ${atleta.estatura}cm excede el máximo (${cat.estatura_max}cm).`);
-        }
-    }
-
-    const disc = _normDiscValidacion(cat.disciplina);
-    const offset = _offsetRelacion(disc, atleta.estatura);
-    if (offset != null) {
-        if (atleta.estatura && atleta.peso) {
-            const pesoMax = atleta.estatura - offset;
-            if (atleta.peso > pesoMax) {
-                errores.push(`"${cat.nombre}": peso ${atleta.peso}kg excede el máximo permitido (${pesoMax.toFixed(1)}kg) para ${atleta.estatura}cm de estatura.`);
-            }
-        }
-        return errores;
-    }
-
-    // Peso: se respeta el rango de la categoria si lo define.
-    if (atleta.peso) {
-        if (cat.peso_min != null && atleta.peso < cat.peso_min) {
-            errores.push(`"${cat.nombre}": peso ${atleta.peso}kg está por debajo del mínimo (${cat.peso_min}kg).`);
-        }
-        if (cat.peso_max != null && cat.peso_max < 1000 && atleta.peso > cat.peso_max) {
-            errores.push(`"${cat.nombre}": peso ${atleta.peso}kg excede el máximo (${cat.peso_max}kg).`);
-        }
-    }
-    return errores;
+    return (seleccionadas || []).flatMap(ec => erroresFisicos(atleta, ec.categorias || {}));
 }
 
 // competidores.pareja_atleta_id no lleva llave foránea a atletas a propósito: una segunda
@@ -914,7 +821,7 @@ const descargoAtleta = async (req, res) => {
     try {
         const [{ data: atleta }, { data: evento }, { data: inscripciones }] = await Promise.all([
             supabaseAdmin.from('atletas')
-                .select('nombre, cedula, pasaporte, pais, municipio, preparador, peso, estatura, email')
+                .select('nombre, cedula, pasaporte, pais, municipio, preparador, peso, estatura, email, fecha_nacimiento')
                 .eq('id', atletaId).single(),
             supabaseAdmin.from('eventos')
                 .select('id, nombre, lugar, fecha_inicio')
@@ -933,7 +840,10 @@ const descargoAtleta = async (req, res) => {
             ? new Date(evento.fecha_inicio).toLocaleDateString('es-DO', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' })
             : '';
 
+        const edad = calcularEdad(atleta?.fecha_nacimiento, new Date(federacion.hoy() + 'T12:00:00'));
         res.render('atleta_vistas/descargo_print', {
+            esMenor: edad != null && edad < federacion.edadMayoria,
+            edad,
             atleta: atleta || {},
             evento: { ...evento, fecha_display: fechaDisplay },
             inscripciones: inscripciones || [],
@@ -955,6 +865,7 @@ const _buildListado = async (eventoId, tipo) => {
                 atletas(nombre, municipio, preparador, peso, estatura, fecha_nacimiento),
                 eventos_categorias!inner(
                     id,
+                    orden_secuencia_categoria,
                     categorias(id, nombre, disciplina, modalidad, parametro)
                 )
             `)
@@ -972,7 +883,7 @@ const _buildListado = async (eventoId, tipo) => {
         const parametro = c.eventos_categorias?.categorias?.parametro || 'ninguno';
 
         if (!catMap.has(catId)) {
-            catMap.set(catId, { nombre: catNom, modalidad, parametro, atletas: [] });
+            catMap.set(catId, { orden: c.eventos_categorias?.orden_secuencia_categoria || 1e9, nombre: catNom, modalidad, parametro, atletas: [] });
         }
 
         const atl = c.atletas || {};
@@ -1012,7 +923,8 @@ const _buildListado = async (eventoId, tipo) => {
         });
     }
 
-    const categorias = [...catMap.values()];
+    // Los cambios de categoría conservan el número: el orden lo dan las categorías, no los dorsales.
+    const categorias = [...catMap.values()].sort((a, b) => a.orden - b.orden);
     const totalAtletas = categorias.reduce((s, c) => s + c.atletas.length, 0);
     const absolutos = tipo === 'completo' ? _absolutosDelListado(comps || []) : [];
     return { evento, categorias, totalAtletas, absolutos };

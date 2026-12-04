@@ -3,6 +3,7 @@ const QRCode = require('qrcode');
 const { invalidarPrefijo } = require('../services/cache');
 const { conSiguienteIdfdff, buscarAtletaPorDocumento, formatearCedula } = require('../services/idfdffService');
 const { normalizarNombre } = require('../services/textoService');
+const federacion = require('../config/federacion');
 
 const listarAtletas = async (req, res) => {
     try {
@@ -115,7 +116,7 @@ const crearAtleta = async (req, res) => {
                 cedula: formatearCedula(cedula),
                 idfdff: idfdffFinal,
                 estatus_afiliacion: 'habilitado',
-                fecha_ultima_renovacion: `${new Date().getFullYear()}-12-31`,
+                fecha_ultima_renovacion: federacion.hoy(),
                 pasaporte: pasaporte?.trim() || null,
                 nacionalidad,
                 fecha_nacimiento,
@@ -338,7 +339,7 @@ const validarAfiliacion = async (req, res) => {
     if (!atletaId) return res.status(400).json({ estado: false, mensaje: "ID requerido" });
 
     const nuevoEstatus = estaActivo ? 'habilitado' : 'deshabilitado';
-    const fechaRenovacion = estaActivo ? new Date().getFullYear() + "-12-31" : null;
+    const fechaRenovacion = estaActivo ? federacion.hoy() : null;
 
     try {
         // 1. Actualizar estatus en tabla atletas

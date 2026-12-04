@@ -1,63 +1,12 @@
-// Absoluto: se enfrentan los ganadores de 2 o más categorías de la misma disciplina y modalidad.
-// Se cuentan categorías y no personas, porque en parejas los dos de una categoría quedan primeros.
 const { supabaseAdmin } = require('../config/supabase');
 const { panelesDelEvento, elegirPanel, votosFueraDelPanel } = require('../services/panelesService');
 const { normalizarNombre } = require('../services/textoService');
+const { claveGrupo, agruparAbsolutos, gruposDelEvento: _gruposDelEvento, grupoAbsoluto: _grupo } = require('../services/absolutosService');
+const { estadoDesempates, bloqueoPorDesempate, limpiarDesempates } = require('../services/desempateService');
+const { leerTodo } = require('../services/consultasService');
 const QRCode = require('qrcode');
 
-const claveGrupo = (disciplina, modalidad) => `${disciplina || 'Otras'}|||${(modalidad || 'Senior').toLowerCase()}`;
 const FASE_VOTO = 'absoluto';
-
-function agruparAbsolutos(eventosCategorias, competidores) {
-    const porCategoria = {};
-    competidores.forEach(c => (porCategoria[c.evento_cat_id] ||= []).push(c));
-
-    const grupos = {};
-    eventosCategorias.forEach(ec => {
-        const filas = porCategoria[ec.id];
-        if (!filas) return;
-        const cat = ec.categorias || {};
-        const grupo = grupos[claveGrupo(cat.disciplina, cat.modalidad)] ||= {
-            clave: claveGrupo(cat.disciplina, cat.modalidad),
-            disciplina: cat.disciplina || 'Otras',
-            modalidad: cat.modalidad || 'Senior',
-            catIds: [], campeones: [], pendientes: []
-        };
-        grupo.catIds.push(ec.id);
-        const ganadores = filas.filter(c => c.posicion_final === 1);
-        if (!ganadores.length) grupo.pendientes.push(cat.nombre);
-        ganadores.forEach(c => grupo.campeones.push({ ...c, eventos_categorias: { id: ec.id, categorias: cat } }));
-    });
-
-    return Object.values(grupos)
-        .filter(g => g.catIds.length >= 2)
-        .map(g => ({
-            ...g,
-            disputable: new Set(g.campeones.map(c => c.evento_cat_id)).size >= 2,
-            campeones: g.campeones.sort((a, b) => (a.numero_atleta || 0) - (b.numero_atleta || 0))
-        }));
-}
-
-async function _gruposDelEvento(idEvento) {
-    const [cats, comps] = await Promise.all([
-        supabaseAdmin.from('eventos_categorias')
-            .select('id, orden_secuencia_categoria, categorias(nombre, disciplina, modalidad, division)')
-            .eq('evento_id', idEvento)
-            .order('orden_secuencia_categoria', { ascending: true }),
-        supabaseAdmin.from('competidores')
-            .select('id, evento_cat_id, atleta_id, numero_atleta, posicion_final, es_ganador_absoluto, puntos_totales, atletas(nombre, sexo)')
-            .eq('id_evento', idEvento)
-            .eq('estatus_pesaje', 'aprobado')
-    ]);
-    const error = cats.error || comps.error;
-    if (error) throw error;
-    return agruparAbsolutos(cats.data, comps.data);
-}
-
-async function _grupo(idEvento, disciplina, modalidad) {
-    const clave = claveGrupo(disciplina, modalidad);
-    return (await _gruposDelEvento(idEvento)).find(g => g.clave === clave && g.disputable) || null;
-}
 
 async function _evento(idEvento) {
     const { data, error } = await supabaseAdmin.from('eventos').select('id, nombre, lugar, fecha_inicio').eq('id', idEvento).single();
@@ -81,21 +30,22 @@ const verMesaComputoAbsoluto = async (req, res) => {
         const grupo = await _grupo(evento, disciplina, modalidad);
         if (!grupo) return res.status(404).send('Este absoluto todavía no tiene 2 ganadores oficializados.');
 
-        const [paneles, votos] = await Promise.all([
+        const [paneles, todos] = await Promise.all([
             panelesDelEvento(evento),
-            supabaseAdmin.from('votaciones_jueces')
-                .select('evento_cat_id, juez_id, atleta_id, posicion_asignada, panel_id')
+            leerTodo(() => supabaseAdmin.from('votaciones_jueces')
+                .select('id, evento_cat_id, juez_id, atleta_id, posicion_asignada, panel_id, fase_competencia')
                 .eq('id_evento', evento)
-                .eq('fase_competencia', FASE_VOTO)
-                .in('evento_cat_id', grupo.catIds)
+                .in('evento_cat_id', grupo.catIds))
         ]);
-        if (votos.error) throw votos.error;
-        const panel = elegirPanel(paneles, { pedido: req.query.panel, votos: votos.data });
+        const votos = todos.filter(v => v.fase_competencia === FASE_VOTO);
+        const panel = elegirPanel(paneles, { pedido: req.query.panel, votos });
+        const desempates = estadoDesempates({ fase: FASE_VOTO, filas: grupo.campeones, votos: todos, jueces: panel?.jueces })
+            .map(d => ({ ...d, boletaId: `abs:${grupo.clave}:${d.codigo}` }));
 
         res.render('estadisticas/nueva_mesa_computo', {
             idEvento: evento, grupo, paneles, panelActivo: panel,
-            jueces: panel?.jueces || [], votos: votos.data,
-            votosFuera: votosFueraDelPanel(panel, votos.data)
+            jueces: panel?.jueces || [], votos, desempates,
+            votosFuera: votosFueraDelPanel(panel, votos)
         });
     } catch (error) {
         console.error('Error en mesa de absoluto:', error.message);
@@ -132,6 +82,8 @@ const oficializarAbsoluto = async (req, res) => {
         const grupo = await _grupo(idEvento, disciplina, modalidad);
         const ganador = grupo?.campeones.find(c => c.id === competidorId);
         if (!ganador) return res.status(400).json({ estado: false, mensaje: 'Ese atleta no es uno de los ganadores de este absoluto.' });
+        const bloqueo = await bloqueoPorDesempate({ fase: FASE_VOTO, idEvento, disciplina, modalidad, posiciones: new Map([[ganador.numero_atleta, 1]]) });
+        if (bloqueo) return res.status(409).json({ estado: false, mensaje: bloqueo });
 
         const limpiar = await supabaseAdmin.from('competidores')
             .update({ es_ganador_absoluto: false })
@@ -140,6 +92,7 @@ const oficializarAbsoluto = async (req, res) => {
         if (limpiar.error) throw limpiar.error;
         const marcar = await supabaseAdmin.from('competidores').update({ es_ganador_absoluto: true }).eq('id', ganador.id);
         if (marcar.error) throw marcar.error;
+        await limpiarDesempates(grupo.catIds, [FASE_VOTO]);
 
         res.json({ estado: true, mensaje: `Campeón absoluto oficializado: #${ganador.numero_atleta} ${ganador.atletas?.nombre || ''}` });
     } catch (error) {
@@ -158,6 +111,10 @@ const enviarAbsolutoMC = async (req, res) => {
         const ficha = c => ({ dorsal: c.numero_atleta, nombre: c.atletas?.nombre });
         const porId = new Map(grupo.campeones.map(c => [c.id, c]));
         const podio = (Array.isArray(orden) ? orden : []).map(id => porId.get(id)).filter(Boolean);
+        if (podio.length) {
+            const bloqueo = await bloqueoPorDesempate({ fase: FASE_VOTO, idEvento, disciplina, modalidad, posiciones: new Map([[podio[0].numero_atleta, 1]]) });
+            if (bloqueo) return res.status(409).json({ estado: false, mensaje: bloqueo });
+        }
         const cambios = {
             resultados_en_vivo: {
                 tipo_alerta: 'clasificados',
@@ -221,6 +178,7 @@ const imprimirCertificadosAbsolutos = async (req, res) => {
 module.exports = {
     agruparAbsolutos,
     claveGrupo,
+    grupoAbsoluto: _grupo,
     certificadosAbsolutos,
     verGestionAbsolutos,
     verMesaComputoAbsoluto,

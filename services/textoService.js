@@ -25,4 +25,9 @@ function normalizarNombre(texto) {
     return anotacion ? `${limpio} ${anotacion}` : limpio;
 }
 
-module.exports = { normalizarNombre };
+// Igual que normalizarBusquedaFDFF del navegador: sin acentos y sin guiones entre dígitos (cédulas).
+const DIACRITICOS = new RegExp('[' + String.fromCharCode(0x0300) + '-' + String.fromCharCode(0x036f) + ']', 'g');
+const normalizarBusqueda = (texto) => String(texto ?? '').toLowerCase().normalize('NFD')
+    .replace(DIACRITICOS, '').replace(/(\d)-(?=\d)/g, '$1').replace(/\s+/g, ' ').trim();
+
+module.exports = { normalizarNombre, normalizarBusqueda };

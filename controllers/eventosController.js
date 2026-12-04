@@ -4,6 +4,7 @@ const QRCode = require('qrcode');
 const webpush = require('web-push'); // Import web-push
 const { z } = require('zod');
 const votingService = require('../services/votingService');
+const { datosDeSalida, atletasPorSalida, ordenarPorSalida } = require('../services/ordenSalidaService');
 const XLSX = require('xlsx');
 const { invalidarPrefijo } = require('../services/cache');
 
@@ -379,8 +380,11 @@ const verMonitorMC = async (req, res) => {
             });
         }
 
+        const { bloques } = await datosDeSalida(id);
+
         res.render('eventos/monitor_mc', {
             evento,
+            bloques,
             panelPrincipal: sillasPanel1,
             juecesRelevo: Array.from(setJuecesAlternos)
         });
@@ -579,7 +583,7 @@ const verDashboardEvento = async (req, res) => {
         // Usamos supabaseAdmin para garantizar que el Dashboard siempre muestre la info oficial sin bloqueos de RLS
         const { data: evento } = await supabaseAdmin
             .from('eventos')
-            .select('id, nombre, estado, fecha_inicio, lugar, url_afiche_evento, eventos_categorias(id, categorias(id, nombre, modalidad, disciplina, sexo, division))')
+            .select('id, nombre, estado, fecha_inicio, lugar, descripcion, info_pesaje, url_afiche_evento, url_afiche_pesaje, imagenes_galeria, eventos_categorias(id, categorias(id, nombre, modalidad, disciplina, sexo, division))')
             .eq('id', id).single();
         if (!evento) return res.redirect('/eventos');
 
@@ -657,19 +661,22 @@ const verDiplomaAtleta = async (req, res) => {
 const verBackstage = async (req, res) => {
     const { id } = req.params;
     try {
-        const [{ data: evento, error }, { data: competidores }] = await Promise.all([
+        const [{ data: evento, error }, { data: competidores }, { bloques }] = await Promise.all([
             supabaseAdmin.from('eventos').select('*').eq('id', id).single(),
             supabaseAdmin.from('competidores')
                 .select(`
+                    evento_cat_id,
                     numero_atleta,
                     estatus_pesaje,
                     salida,
+                    clasificado_fase,
                     atletas ( nombre, foto_url ),
                     eventos_categorias ( categorias ( nombre ) )
                 `)
                 .eq('id_evento', id)
                 .eq('estatus_pesaje', 'aprobado')
-                .order('numero_atleta', { ascending: true })
+                .order('numero_atleta', { ascending: true }),
+            datosDeSalida(id)
         ]);
 
         if (error) {
@@ -678,7 +685,7 @@ const verBackstage = async (req, res) => {
         }
         if (!evento) return res.redirect('/eventos/competencias');
 
-        res.render('eventos/backstage', { evento, competidores: competidores || [] });
+        res.render('eventos/backstage', { evento, bloques, grupos: atletasPorSalida(bloques, competidores || []), competidores: competidores || [] });
     } catch (e) {
         console.error('❌ Excepción en verBackstage:', e.message);
         res.status(500).send(`Error interno: ${e.message}`);
@@ -1357,63 +1364,6 @@ const registrarGastoOperativo = async (req, res) => {
     } catch (e) { res.status(500).send(e.message); }
 };
 
-const verBackstageSeguridad = async (req, res) => {
-    const { id } = req.params;
-    try {
-        const { data: evento, error } = await supabaseAdmin.from('eventos').select('*').eq('id', id).single();
-        if (error || !evento) throw new Error("Evento no encontrado para Portería");
-        res.render('eventos/scanner', { evento });
-    } catch (e) {
-        console.error("❌ Error en Portería:", e.message);
-        res.status(404).send("Error: " + e.message);
-    }
-};
-
-const validarAccesoAtleta = async (req, res) => {
-    const { id: idEvento, idAtleta } = req.params;
-    try {
-        const [{ data: atleta }, { data: competidores }] = await Promise.all([
-            supabaseAdmin.from('atletas')
-                .select('nombre, foto_url, estatus_afiliacion, cedula')
-                .eq('id', idAtleta).single(),
-            supabaseAdmin.from('competidores')
-                .select(`numero_atleta, estatus_pesaje, pago_validado,
-                    eventos_categorias ( categorias ( nombre ) )`)
-                .eq('atleta_id', idAtleta)
-                .eq('id_evento', idEvento)
-        ]);
-
-        if (!atleta) return res.status(404).json({ ok: false, mensaje: 'Atleta no encontrado en el sistema.' });
-
-        const inscrito = competidores && competidores.length > 0;
-        const pesajeOk = inscrito && competidores.every(c => c.estatus_pesaje === 'aprobado');
-        const pagoOk   = inscrito && competidores.some(c => c.pago_validado);
-
-        let acceso = false;
-        let mensaje = '';
-        if (!inscrito)     mensaje = 'No está inscrito en este evento.';
-        else if (!pagoOk)  mensaje = 'Pago pendiente de validación.';
-        else if (!pesajeOk) mensaje = 'Pesaje pendiente de aprobación.';
-        else { acceso = true; mensaje = 'Acceso autorizado.'; }
-
-        res.json({
-            ok: true,
-            acceso,
-            mensaje,
-            atleta: { nombre: atleta.nombre, foto_url: atleta.foto_url, cedula: atleta.cedula },
-            participaciones: (competidores || []).map(c => ({
-                dorsal:    c.numero_atleta,
-                categoria: c.eventos_categorias?.categorias?.nombre || '—',
-                pesaje:    c.estatus_pesaje,
-                pago:      c.pago_validado
-            }))
-        });
-    } catch (e) {
-        console.error('❌ Error validarAccesoAtleta:', e.message);
-        res.status(500).json({ ok: false, mensaje: e.message });
-    }
-};
-
 const verDJConsola = async (req, res) => {
     const { id } = req.params;
     try {
@@ -1425,8 +1375,10 @@ const verDJConsola = async (req, res) => {
             .from('competidores')
             .select(`
                 id,
+                evento_cat_id,
                 numero_atleta,
                 musica_url,
+                clasificado_fase,
                 atletas ( nombre ),
                 eventos_categorias (
                     categorias ( nombre )
@@ -1436,7 +1388,8 @@ const verDJConsola = async (req, res) => {
             .eq('estatus_pesaje', 'aprobado')
             .order('numero_atleta', { ascending: true });
 
-        res.render('eventos/dj_consola', { evento, competidores: competidores || [], user: res.locals.user });
+        const { bloques } = await datosDeSalida(id);
+        res.render('eventos/dj_consola', { evento, grupos: atletasPorSalida(bloques, competidores || []), user: res.locals.user });
     } catch (e) {
         console.error("❌ Error 500 en Consola DJ:", e.message);
         res.status(500).send("Error Interno en Consola DJ: " + e.message);
@@ -1476,6 +1429,60 @@ const verGestionFotografia = async (req, res) => {
     }
 };
 
+const ESCENAS = {
+    apertura:    { grad1: '#0d1b4b', grad2: '#1a3a8f' },
+    competencia: { grad1: '#3d0000', grad2: '#8b0000' },
+    podio:       { grad1: '#4a3500', grad2: '#c8a800' },
+    cierre:      { grad1: '#000000', grad2: '#070707' }
+};
+
+// Arma lo que sale en pantalla con datos de la base; del navegador solo llega qué se quiere mostrar.
+async function _contenidoPantalla(idEvento, { tipo, competidorId, eventoCatId, texto, estilo, escena }) {
+    if (tipo === 'limpiar') return { tipo };
+    if (tipo === 'mensaje') {
+        const mensaje = String(texto || '').trim().slice(0, 200);
+        return mensaje ? { tipo, texto: mensaje, estilo: ['info', 'advertencia', 'celebracion', 'neutro'].includes(estilo) ? estilo : 'info' } : null;
+    }
+    if (tipo === 'escena') return ESCENAS[escena] ? { tipo, nombre: escena, ...ESCENAS[escena] } : null;
+    if (tipo === 'atleta_entrada') {
+        const { data, error } = await supabaseAdmin.from('competidores')
+            .select('atleta_id, numero_atleta, musica_url, atletas(nombre), eventos_categorias(categorias(nombre))')
+            .eq('id', competidorId).eq('id_evento', idEvento).maybeSingle();
+        if (error) throw error;
+        return data && {
+            tipo, atleta_id: data.atleta_id, musica_url: data.musica_url || '', dorsal: String(data.numero_atleta ?? ''),
+            nombre_atleta: data.atletas?.nombre || '', categoria_nombre: data.eventos_categorias?.categorias?.nombre || 'Categoría'
+        };
+    }
+    if (tipo === 'podio') {
+        const { data, error } = await supabaseAdmin.from('competidores')
+            .select('numero_atleta, posicion_final, atletas(nombre, provincia, preparador), eventos_categorias(categorias(nombre))')
+            .eq('evento_cat_id', eventoCatId).eq('id_evento', idEvento).in('posicion_final', [1, 2, 3])
+            .order('posicion_final', { ascending: true });
+        if (error) throw error;
+        return data.length ? {
+            tipo, categoria_nombre: data[0].eventos_categorias?.categorias?.nombre || 'Categoría',
+            top3: data.map(c => ({ posicion: c.posicion_final, nombre: c.atletas?.nombre, provincia: c.atletas?.provincia, preparador: c.atletas?.preparador, dorsal: c.numero_atleta }))
+        } : null;
+    }
+    return null;
+}
+
+const transmitirPantalla = async (req, res) => {
+    try {
+        const contenido = await _contenidoPantalla(req.params.id, req.body);
+        if (!contenido) return res.status(400).json({ estado: false, mensaje: 'No hay nada que enviar a pantalla.' });
+        const { error } = await supabaseAdmin.from('eventos')
+            .update({ resultados_en_vivo: { ...contenido, timestamp: Date.now() } })
+            .eq('id', req.params.id);
+        if (error) throw error;
+        res.json({ estado: true });
+    } catch (error) {
+        console.error('Error enviando a pantalla:', error.message);
+        res.status(500).json({ estado: false, mensaje: 'No se pudo enviar a pantalla.' });
+    }
+};
+
 const verBroadcastLive = async (req, res) => {
     const { id } = req.params;
     try {
@@ -1485,11 +1492,11 @@ const verBroadcastLive = async (req, res) => {
         // Obtener categorías activas para el panel de video
         const { data: cats } = await supabaseAdmin
             .from('eventos_categorias')
-            .select('*, categorias(nombre)')
+            .select('id, orden_secuencia_categoria, categorias(nombre)')
             .eq('evento_id', id)
             .in('estatus_logistica', ['abierta activa', 'abierta exhibicion', 'exhibicion']);
 
-        res.render('eventos/broadcast_live', { evento, categoriasActivas: cats || [] });
+        res.render('eventos/broadcast_live', { evento, categoriasActivas: ordenarPorSalida(cats || [], evento.cronograma_mc) });
     } catch (e) {
         console.error("❌ Error en Broadcast:", e.message);
         res.status(500).send("Error en Broadcast: " + e.message);
@@ -1538,7 +1545,8 @@ const _construirPrograma = async (eventoId) => {
 
     if (error || !evento) return null;
 
-    const bloques = evento.cronograma_mc || [];
+    // Un programa guardado antes de agregar categorías las muestra igual, en el lugar que les toca.
+    const bloques = evento.cronograma_mc?.length ? (await datosDeSalida(eventoId)).bloques : [];
     const catIds = bloques.filter(b => b.tipo === 'Categoría' && b.evento_cat_id).map(b => b.evento_cat_id);
 
     const dorsalesPorCat = {};
@@ -1563,7 +1571,7 @@ const _construirPrograma = async (eventoId) => {
         });
     }
 
-    const programa = bloques.map(b => {
+    const programa = bloques.map((b, i) => ({ ...b, orden: i + 1 })).map(b => {
         if (b.tipo !== 'Categoría') return { ...b, totalAtletas: null, dorsalMin: null, dorsalMax: null, atletas: [] };
         const dorsales = dorsalesPorCat[b.evento_cat_id] || [];
         return {
@@ -1644,15 +1652,14 @@ module.exports = {
     verEditarEvento,
     actualizarEvento,
     verAuditoriaRecaudacion,
-    verBackstageSeguridad,
     verDJConsola,
     verGestionFotografia,
     verBroadcastLive,
+    transmitirPantalla,
     verLowerThird,
     verProgramaOficial,
     verProgramaResumido,
     registrarIngresoExtra,
     registrarGastoOperativo,
-    validarAccesoAtleta,
     eliminarEvento
 };

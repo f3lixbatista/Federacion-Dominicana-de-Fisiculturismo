@@ -9,6 +9,12 @@
         </div>
     </div>
 
+    <% const otroDesempate = porVotar.find(b => !actual || b.id !== actual.id); %>
+    <a id="avisoDesempate" class="alert alert-danger d-block fw-bold text-decoration-none" style="<%= otroDesempate ? '' : 'display:none !important' %>"
+       href="<%= otroDesempate ? '?b=' + encodeURIComponent(otroDesempate.id) : '#' %>">
+        <i class="fas fa-balance-scale me-2"></i><span><%= otroDesempate ? 'HAY UN DESEMPATE: ' + otroDesempate.titulo + '. Toca aquí para votarlo.' : '' %></span>
+    </a>
+
     <% if (evento.estado !== 'en_progreso') { %>
         <div class="alert alert-warning">La competencia todavía no está en curso.</div>
     <% } else if (!sillas.length) { %>
@@ -32,6 +38,10 @@
             </a>
         <% } %>
 
+        <% if (actual.desempate && !actual.enviada) { %>
+            <div class="alert alert-danger fw-bold">Hay empate. Ordena <u>solo estos atletas</u>: 1° para el mejor de ellos.</div>
+        <% } %>
+
         <% if (actual.enviada) { %>
             <div class="alert alert-success fw-bold">Boleta ya enviada. Si hay un error, avisa al estadístico.</div>
         <% } else { %>
@@ -46,7 +56,18 @@
             <div class="card mb-2 fila-voto" data-dorsal="<%= a.dorsal %>">
                 <div class="card-body py-2 d-flex align-items-center gap-3">
                     <div class="fw-bold text-primary" style="font-size: 2rem; min-width: 64px;"><%= a.dorsal %></div>
-                    <div class="flex-grow-1 small"><%= a.nombres.join(' / ') %></div>
+                    <div class="flex-grow-1 small">
+                        <%= a.nombres.join(' / ') %>
+                        <% const antes = previas[a.dorsal] || []; %>
+                        <% if (antes.length) { %>
+                            <div class="mt-1 border-top pt-1">
+                                <div class="text-muted">Ya le diste:</div>
+                                <% antes.forEach(p => { %>
+                                    <div><span class="badge bg-info text-dark fs-6 me-1"><%= p.lugar %>°<%= p.de ? ' de ' + p.de : '' %></span><%= p.titulo %> <span class="text-muted">(<%= p.etiqueta %>)</span></div>
+                                <% }) %>
+                            </div>
+                        <% } %>
+                    </div>
                     <% if (actual.enviada) { %>
                         <div class="fw-bold fs-4"><%= mio ? mio + '°' : '—' %></div>
                     <% } else { %>
@@ -64,8 +85,100 @@
                 <i class="fas fa-paper-plane me-2"></i>ENVIAR BOLETA
             </button>
         <% } %>
+
+        <% if (categoriaTop5) { %>
+            <div class="card border-warning mt-4">
+                <div class="card-header bg-warning text-dark fw-bold"><i class="fas fa-gavel me-2"></i>Presidente de Mesa — Top 5 de los jueces (en vivo)</div>
+                <ol class="list-group list-group-flush" id="listaTop5"><li class="list-group-item text-muted small">Esperando marcas…</li></ol>
+                <div class="card-body d-grid gap-2">
+                    <div class="small text-danger fw-bold" id="empateTop5" style="display:none"></div>
+                    <button type="button" class="btn btn-warning fw-bold" id="btnSugeridos" style="display:none" onclick="llamarTop5(true)"></button>
+                    <button type="button" class="btn btn-dark fw-bold" onclick="llamarTop5()"><i class="fas fa-broadcast-tower me-2"></i>LLAMAR TOP 5 A ESCENA</button>
+                    <a class="btn btn-outline-dark btn-sm" href="/estadisticas/presidente-mesa/<%= categoriaTop5 %>">Abrir la Mesa del Presidente</a>
+                </div>
+            </div>
+        <% } %>
     <% } %>
 </div>
+
+<% if (evento.estado === 'en_progreso' && sillas.length) { %>
+<script>
+(() => {
+    const ACTUAL = <%- JSON.stringify(actual ? actual.id : null).replace(/</g, '\\u003c') %>;
+    async function revisarAvisos() {
+        try {
+            const resp = await fetch(location.pathname + '/avisos');
+            if (!resp.ok || resp.redirected) return;
+            const nuevo = (await resp.json()).desempates.find(d => d.id !== ACTUAL);
+            const caja = document.getElementById('avisoDesempate');
+            if (!nuevo) return caja.style.setProperty('display', 'none', 'important');
+            caja.href = '?b=' + encodeURIComponent(nuevo.id);
+            caja.querySelector('span').textContent = 'HAY UN DESEMPATE: ' + nuevo.titulo + '. Toca aquí para votarlo.';
+            caja.style.setProperty('display', 'block', 'important');
+        } catch (e) {
+            console.error('No se pudieron consultar los avisos:', e);
+        }
+    }
+    setInterval(revisarAvisos, 10000);
+})();
+</script>
+<% } %>
+
+<% if (categoriaTop5) { %>
+<script>
+const CAT_TOP5 = <%- JSON.stringify(categoriaTop5).replace(/</g, '\\u003c') %>;
+
+async function refrescarTop5() {
+    try {
+        const resp = await fetch('/estadisticas/top5/' + CAT_TOP5);
+        if (!resp.ok || resp.redirected) return;
+        const datos = await resp.json();
+        const lista = document.getElementById('listaTop5');
+        const elegidos = datos.atletas.filter(a => a.votos);
+        lista.replaceChildren(...(elegidos.length ? elegidos : [null]).map((a, i) => {
+            const li = document.createElement('li');
+            li.className = 'list-group-item d-flex justify-content-between align-items-center ' + (a && i < 5 ? 'fw-bold' : 'text-muted small');
+            if (!a) { li.textContent = 'Esperando marcas…'; return li; }
+            const nombre = document.createElement('span');
+            nombre.textContent = (i + 1) + '.  #' + a.dorsal + '  ' + a.nombre;
+            const votos = document.createElement('span');
+            votos.className = 'badge bg-dark';
+            votos.textContent = a.votos + (a.votos === 1 ? ' voto' : ' votos');
+            li.append(nombre, votos);
+            return li;
+        }));
+        sugerirLlamado(datos);
+    } catch (e) {
+        console.error('No se pudo actualizar el Top 5:', e);
+    }
+}
+
+function sugerirLlamado({ empateEnCorte, sugeridos }) {
+    const aviso = document.getElementById('empateTop5');
+    const boton = document.getElementById('btnSugeridos');
+    const n = empateEnCorte ? sugeridos.length : 0;
+    aviso.style.display = empateEnCorte ? 'block' : 'none';
+    aviso.textContent = 'Empate en el 5.º puesto.' + (n ? ' Sugerencia: llamar solo a los primeros ' + n + ' (' + sugeridos.map(d => '#' + d).join(', ') + ').' : '');
+    boton.style.display = n ? 'block' : 'none';
+    boton.textContent = 'Llamar solo a los ' + n + ' sugeridos';
+}
+
+async function llamarTop5(soloSugeridos) {
+    if (!confirm(soloSugeridos ? '¿Llamar a escena solo a los sugeridos?' : '¿Llamar a escena a los 5 más votados?')) return;
+    try {
+        const resp = await fetch('/estadisticas/llamar-top5', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ eventoCatId: CAT_TOP5, soloSugeridos: !!soloSugeridos })
+        });
+        alert((await resp.json()).mensaje);
+    } catch (e) {
+        alert('No se pudo llamar al Top 5. Revisa la conexión.');
+    }
+}
+
+refrescarTop5();
+setInterval(refrescarTop5, 5000);
+</script>
+<% } %>
 
 <% if (actual && !actual.enviada) { %>
 <script>

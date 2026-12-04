@@ -1,9 +1,18 @@
 <%- include("../template/cabecera", {tituloWeb: evento.nombre}) %>
 
+<style>
+    /* El Bootstrap 4 que trae el paquete de DataTables deja los botones sin salto de línea. */
+    .acciones-evento .btn { white-space: normal; }
+</style>
+
 <div class="container my-4">
     <!-- BANNER Y TITULO -->
     <div class="card border-0 shadow-lg mb-4 overflow-hidden" style="border-radius: 20px;">
-        <img src="<%= evento.url_afiche_evento || '/img/default-event.jpg' %>" class="w-100" style="height: 300px; object-fit: cover;">
+        <% if (evento.url_afiche_evento) { %>
+            <a href="<%= evento.url_afiche_evento %>" target="_blank" class="d-block bg-dark">
+                <img src="<%= evento.url_afiche_evento %>" class="w-100" style="height: 460px; object-fit: contain;" alt="Afiche del evento">
+            </a>
+        <% } %>
         <div class="card-body p-4 bg-white">
             <div class="d-flex justify-content-between align-items-center">
                 <h1 class="fw-bold mb-0"><%= evento.nombre %></h1>
@@ -27,7 +36,7 @@
                 <p><%= evento.descripcion || 'Sin descripción disponible.' %></p>
                 <hr>
                 <div class="row g-2">
-                    <% if(evento.imagenes_galeria) { %>
+                    <% if (Array.isArray(evento.imagenes_galeria)) { %>
                         <% evento.imagenes_galeria.forEach(img => { %>
                             <div class="col-4"><img src="<%= img %>" class="img-fluid rounded"></div>
                         <% }) %>
@@ -37,18 +46,22 @@
 
             <!-- INFORMACIÓN DE PESAJE DINÁMICO -->
             <div class="row mt-4">
-                <div class="col-md-6">
+                <% if (evento.url_afiche_pesaje) { %>
+                <div class="col-md-6 mb-3">
                     <!-- Afiche que se subió en Nuevo Evento o Edición -->
-                    <img src="<%= evento.url_afiche_pesaje || '/img/default-pesaje.jpg' %>" class="img-fluid rounded shadow" alt="Afiche Pesaje">
+                    <a href="<%= evento.url_afiche_pesaje %>" target="_blank">
+                        <img src="<%= evento.url_afiche_pesaje %>" class="img-fluid rounded shadow" alt="Afiche Pesaje">
+                    </a>
                 </div>
-                <div class="col-md-6 bg-light p-4 rounded border-start border-primary border-4">
+                <% } %>
+                <div class="<%= evento.url_afiche_pesaje ? 'col-md-6' : 'col-12' %> bg-light p-4 rounded border-start border-primary border-4">
                     <h3 class="fw-bold text-primary mb-3"><i class="fas fa-balance-scale"></i> Información de Pesaje</h3>
-                    <p class="fs-6 text-dark"><%= evento.info_pesaje || 'La información detallada del pesaje será publicada próximamente por el comité técnico.' %></p>
+                    <p class="fs-6 text-dark" style="white-space: pre-line;"><%= evento.info_pesaje || 'La información detallada del pesaje será publicada próximamente por el comité técnico.' %></p>
                     <hr>
                     <h5 class="fw-bold small text-muted text-uppercase mb-3">Categorías a Disputarse:</h5>
                     <div class="d-flex flex-wrap gap-2">
                         <% evento.eventos_categorias.forEach(rel => { %>
-                            <span class="badge bg-dark fw-normal"><%= rel.categorias ? rel.categorias.nombre : 'Categoría no disponible' %></span>
+                            <span class="badge bg-dark fw-normal text-wrap text-start"><%= rel.categorias ? rel.categorias.nombre : 'Categoría no disponible' %></span>
                         <% }) %>
                     </div>
                 </div>
@@ -110,7 +123,7 @@
 
         <!-- LADO DERECHO: ACCIONES SEGÚN ROL -->
         <div class="col-lg-4">
-            <div class="card border-0 shadow-sm p-4 sticky-top" style="top: 20px;">
+            <div class="card border-0 shadow-sm p-4 sticky-top acciones-evento" style="top: 20px;">
                 <h4 class="fw-bold mb-3 text-primary">Acciones Disponibles</h4>
                 <div class="d-grid gap-3">
                     

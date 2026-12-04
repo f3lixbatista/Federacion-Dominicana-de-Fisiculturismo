@@ -96,7 +96,11 @@
     <p><strong>4.</strong> Con este documento afirmo que nadie me obligó a participar en este evento y que lo hago por voluntad propia.</p>
     <p><strong>5.</strong> Acuerdo que voy a respetar las reglas de la IFBB/FDFF y que entiendo que si participo en competencias no avaladas por la federación, soy pasible de ser sometido a pruebas de dopaje sin previo aviso, siendo esta prueba costeada por mi persona, y que debo resarcir a la federación antes de volver a competir en un evento IFBB/FDFF nacional o internacional.</p>
     <p><strong>6.</strong> Apruebo que cualquier foto o video que me sean tomadas durante el evento por fotógrafos acreditados por la federación podrán ser utilizadas por la federación sin requerir el pago por derecho.</p>
+    <% if (esMenor) { %>
+    <p><strong>7. Atleta menor de edad (<%= edad %> años).</strong> <%= federacion.clausulaMenor %></p>
+    <% } else { %>
     <p><strong>7.</strong> Confirmo que soy mayor de edad y que he leído, entendido y aceptado todas las partes de este documento antes de firmarlo, y sé que este documento estará disponible para cualquier miembro, juez o colaborador de la federación en el momento que sea necesario.</p>
+    <% } %>
 </div>
 
 <!-- ── DATOS DEL ATLETA (llenar con letra de molde) ─────── -->
@@ -138,6 +142,15 @@
     </div>
 </div>
 
+<% if (esMenor) { %>
+<div class="datos-atleta">
+    <h6>PADRE, MADRE O TUTOR LEGAL — obligatorio, debe estar presente</h6>
+    <% ['NOMBRE:', 'CÉDULA / PASAPORTE:', 'PARENTESCO:', 'TELÉFONO:', 'DOCUMENTO QUE LO DEMUESTRA:'].forEach(etiqueta => { %>
+        <div class="campo"><span class="etiqueta"><%= etiqueta %></span><span class="valor"></span></div>
+    <% }) %>
+</div>
+<% } %>
+
 <!-- ── TOTAL ──────────────────────────────────────────────── -->
 <div class="total-box">
     <span class="etiqueta">Total a Pagar:</span>
@@ -156,6 +169,13 @@
         <p>Firma del Atleta</p>
         <p style="font-size:8pt;font-weight:normal;color:#555;"><%= atleta.nombre %></p>
     </div>
+    <% if (esMenor) { %>
+    <div class="firma-box">
+        <div class="linea-firma"></div>
+        <p>Firma del Padre, Madre o Tutor Legal</p>
+        <p style="font-size:8pt;font-weight:normal;color:#555;">Verificado con documento</p>
+    </div>
+    <% } %>
     <div class="firma-box">
         <div class="linea-firma"></div>
         <p>Firma del Juez de Pesaje</p>

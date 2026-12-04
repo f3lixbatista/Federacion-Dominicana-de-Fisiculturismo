@@ -41,7 +41,7 @@ const _btnOffStyle = 'opacity:.4;pointer-events:none;';
         <div class="card-header bg-dark text-white fw-bold"><i class="fas fa-tools me-2 text-warning"></i> Herramientas de Campo</div>
         <div class="card-body d-flex flex-wrap gap-3">
             <a href="/eventos/<%= evento.id %>/backstage-seguridad" class="btn btn-outline-danger fw-bold" style="<%= _sinShow ? _btnOffStyle : '' %>">
-                <i class="fas fa-shield-alt me-1"></i> Portería (Escanear QR)
+                <i class="fas fa-shield-alt me-1"></i> Portería (QR o búsqueda)
             </a>
             <a href="/eventos/<%= evento.id %>/recaudacion" class="btn btn-outline-success fw-bold">
                 <i class="fas fa-money-bill-wave me-1"></i> Dashboard de Cobros
@@ -61,6 +61,9 @@ const _btnOffStyle = 'opacity:.4;pointer-events:none;';
                     <div class="d-grid gap-2">
                         <a href="/eventos/preparacion-evento/<%= evento.id %>" class="btn btn-outline-primary text-start" style="<%= !_enPrep ? _btnOffStyle : '' %>">
                             <i class="fas fa-sort-numeric-down me-2"></i> Orden de Salida y Dorsales
+                        </a>
+                        <a href="/eventos/<%= evento.id %>/cambios" class="btn btn-outline-primary text-start" style="<%= _sinShow ? _btnOffStyle : '' %>" title="Mover, quitar o agregar atletas en las categorías sin votos">
+                            <i class="fas fa-exchange-alt me-2"></i> Cambios de Categoría
                         </a>
                         <% if (locals.user && user.role === 'admin') { %>
                         <a href="/eventos/<%= evento.id %>/jueces" class="btn btn-outline-primary text-start" title="Mesas de jueces y sillas; se puede cambiar un juez en cualquier momento">
@@ -155,7 +158,7 @@ const _btnOffStyle = 'opacity:.4;pointer-events:none;';
                         <a href="/eventos/<%= evento.id %>/mesa-tecnica-actual" class="btn btn-danger fw-bold text-start" style="<%= _cerradoCM ? _btnOffStyle : '' %>">
                             <i class="fas fa-gavel me-2"></i> MESA TÉCNICA (EN VIVO)
                         </a>
-                        <a href="/eventos/<%= evento.id %>/presidente-mesa-actual" class="btn btn-outline-danger text-start" style="<%= _sinShow ? _btnOffStyle : '' %>" title="Marcar clasificados y enviar al MC/Backstage">
+                        <a href="/eventos/<%= evento.id %>/presidente-mesa-actual" class="btn btn-outline-danger text-start" style="<%= _sinShow ? _btnOffStyle : '' %>" title="Comparación Top 5 y llamado a escena">
                             <i class="fas fa-user-tie me-2"></i> Presidente de Mesa
                         </a>
                         <a href="/eventos/<%= evento.id %>/reporte-oficial" class="btn btn-outline-dark text-start">

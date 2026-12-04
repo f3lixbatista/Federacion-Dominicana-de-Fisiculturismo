@@ -6,9 +6,12 @@ const { panelesDelEvento, elegirPanel } = require('../services/panelesService');
 const { programaInicial } = require('./programaController');
 const { agruparAbsolutos, claveGrupo } = require('./absolutosController');
 const { resolverFaseAutomatica, calcularPosicionesFinales } = require('../services/votingService');
+const { EN_TARIMA } = require('../services/ordenSalidaService');
+const { leerDesempate, sincronizarDesempates } = require('../services/desempateService');
+const { leerTodo } = require('../services/consultasService');
 
-const EN_TARIMA = ['abierta activa', 'abierta exhibicion', 'exhibicion'];
 const NIVEL = { eliminatoria: 0, semifinal: 1, final: 2 };
+const NIVEL_VOTO = { eliminatoria: 0, semifinal: 1, final_r1: 2, final_r2: 3, absoluto: 4 };
 const ETIQUETA = { eliminatoria: 'Eliminatoria', semifinal: 'Semifinal', final_r1: 'Final', final_r2: 'Final · Round 2' };
 
 const porDorsal = (filas) => {
@@ -60,13 +63,81 @@ function armarBoletas(eventosCategorias, competidores, cronograma) {
         return { id: `abs:${g.clave}`, fase: 'absoluto', titulo: `${g.disciplina} (${g.modalidad})`, etiqueta: 'Absoluto', atletas, puestos: atletas.length };
     });
 
-    return [...boletas.values(), ...absolutos];
+    // Los desempates van al final para no correr la numeración de las boletas impresas.
+    return [...boletas.values(), ...absolutos, ...boletasDeDesempate(eventosCategorias, competidores)];
 }
 
+function boletasDeDesempate(eventosCategorias, competidores) {
+    const categoriaDe = new Map(eventosCategorias.map(ec => [ec.id, ec.categorias || {}]));
+    const grupos = new Map();
+    competidores.forEach(c => {
+        const desempate = leerDesempate(c.fase_actual);
+        if (!desempate || !categoriaDe.has(c.evento_cat_id) || !c.numero_atleta) return;
+        const cat = categoriaDe.get(c.evento_cat_id);
+        const absoluto = desempate.fase === 'absoluto';
+        const id = `${absoluto ? 'abs:' + claveGrupo(cat.disciplina, cat.modalidad) : c.evento_cat_id}:${c.fase_actual}`;
+        if (!grupos.has(id)) {
+            grupos.set(id, {
+                id, fase: c.fase_actual, desempate, filas: [],
+                titulo: absoluto ? `${cat.disciplina} (${cat.modalidad})` : cat.nombre || 'Categoría',
+                etiqueta: `DESEMPATE por el ${desempate.lugar}° lugar`
+            });
+        }
+        grupos.get(id).filas.push(c);
+    });
+    return [...grupos.values()].map(({ filas, ...boleta }) => {
+        const atletas = porDorsal(filas);
+        return { ...boleta, atletas, puestos: atletas.length };
+    });
+}
+
+const categoriasDe = (boleta) => new Set(boleta.atletas.flatMap(a => a.miembros.map(m => m.eventoCatId)));
+
 const votosDe = (boleta, votos) => {
-    const cats = new Set(boleta.atletas.flatMap(a => a.miembros.map(m => m.eventoCatId)));
+    const cats = categoriasDe(boleta);
     return votos.filter(v => v.fase_competencia === boleta.fase && cats.has(v.evento_cat_id));
 };
+
+// Un desempate lo vota solo quien juzgó la ronda empatada (`votos` son los de ese juez).
+const juzgoLaRonda = (boleta, votos) => {
+    const cats = categoriasDe(boleta);
+    return votos.some(v => v.fase_competencia === boleta.desempate.fase && cats.has(v.evento_cat_id));
+};
+
+// Lo que este juez ya le dio a cada atleta de la boleta en sus otras categorías, para que sea coherente.
+function puntuacionesPrevias(actual, boletas, votos) {
+    const propias = categoriasDe(actual);
+    // En un desempate se muestra también lo que puso en la ronda empatada.
+    const esLaActual = (v) => !actual.desempate && propias.has(v.evento_cat_id)
+        && (actual.fase === 'absoluto') === (v.fase_competencia === 'absoluto');
+
+    const porFase = new Map();
+    const porCategoria = new Map();
+    boletas.filter(b => !b.desempate).forEach((boleta, orden) => boleta.atletas.forEach(a => a.miembros.forEach(m => {
+        porFase.set(`${m.eventoCatId}:${boleta.fase}`, { boleta, orden });
+        if (boleta.fase !== 'absoluto') porCategoria.set(m.eventoCatId, { boleta, orden });
+    })));
+
+    const resultado = {};
+    actual.atletas.forEach(a => {
+        const ids = new Set(a.miembros.map(m => m.atletaId));
+        const suyas = new Map();
+        votos.filter(v => ids.has(v.atleta_id) && v.fase_competencia in NIVEL_VOTO && !esLaActual(v)).forEach(v => {
+            const exacta = porFase.get(`${v.evento_cat_id}:${v.fase_competencia}`);
+            const origen = exacta || (v.fase_competencia !== 'absoluto' && porCategoria.get(v.evento_cat_id));
+            if (!origen) return;
+            const clave = v.fase_competencia === 'absoluto' ? origen.boleta.id : v.evento_cat_id;
+            if (suyas.has(clave) && NIVEL_VOTO[suyas.get(clave).fase] >= NIVEL_VOTO[v.fase_competencia]) return;
+            suyas.set(clave, {
+                fase: v.fase_competencia, orden: origen.orden, titulo: origen.boleta.titulo,
+                etiqueta: ETIQUETA[v.fase_competencia] || 'Absoluto',
+                lugar: v.posicion_asignada, de: exacta ? origen.boleta.atletas.length : null
+            });
+        });
+        resultado[a.dorsal] = [...suyas.values()].sort((x, y) => x.orden - y.orden);
+    });
+    return resultado;
+}
 
 // Devuelve las filas a insertar o lanza el motivo por el que la boleta no es válida.
 function filasDeVoto(boleta, posiciones) {
@@ -90,7 +161,7 @@ async function _boletasDelEvento(idEvento) {
             .eq('evento_id', idEvento)
             .order('orden_secuencia_categoria', { ascending: true }),
         supabaseAdmin.from('competidores')
-            .select('id, evento_cat_id, atleta_id, numero_atleta, posicion_final, es_ganador_absoluto, clasificado_fase, atletas(nombre)')
+            .select('id, evento_cat_id, atleta_id, numero_atleta, posicion_final, es_ganador_absoluto, clasificado_fase, fase_actual, atletas(nombre)')
             .eq('id_evento', idEvento)
             .eq('estatus_pesaje', 'aprobado')
     ]);
@@ -110,8 +181,8 @@ async function _datos(idEvento, juezId) {
     ]);
     if (votos.error) throw votos.error;
 
-    const sillas = paneles.flatMap(p => p.jueces.filter(j => j.id === juezId).map(j => ({ panelId: p.id, panel: p.numero, silla: j.silla })));
-    return { ...base, sillas, votos: votos.data };
+    const propias = paneles.flatMap(p => p.jueces.filter(j => j.id === juezId).map(j => ({ panelId: p.id, panel: p.numero, silla: j.silla, presidente: j.presidente })));
+    return { ...base, sillas: propias, esPresidente: propias.some(s => s.presidente), votos: votos.data };
 }
 
 // Quiénes pasarían según los votos ya digitados de la fase anterior; es solo una sugerencia para marcar.
@@ -136,14 +207,14 @@ const verBoletasPapel = async (req, res) => {
         const { evento, boletas } = await _boletasDelEvento(idEvento);
         const numeradas = boletas.map((b, i) => ({ ...b, numero: i + 1 }));
 
-        const { data: votos, error } = await supabaseAdmin.from('votaciones_jueces')
-            .select('evento_cat_id, atleta_id, posicion_asignada, fase_competencia')
+        const votos = await leerTodo(() => supabaseAdmin.from('votaciones_jueces')
+            .select('id, evento_cat_id, atleta_id, posicion_asignada, fase_competencia')
             .eq('id_evento', idEvento)
-            .in('fase_competencia', ['eliminatoria', 'semifinal']);
-        if (error) throw error;
+            .in('fase_competencia', ['eliminatoria', 'semifinal']));
         const pendientes = numeradas.filter(b => b.pendiente).map(b => ({ ...b, sugeridos: clasificadosSugeridos(b, votos) }));
 
-        let lista = numeradas.filter(b => !b.pendiente && !b.deFinalistas);
+        let lista = numeradas.filter(b => !b.pendiente && !b.deFinalistas && !b.desempate);
+        if (req.query.desempate) lista = numeradas.filter(b => b.desempate && b.id === req.query.desempate);
         const listas = numeradas.filter(b => b.deFinalistas);
         let final = null;
         const pedida = numeradas.find(b => (b.pendiente || b.deFinalistas) && b.id === req.query.final);
@@ -183,16 +254,26 @@ const verBoletaAbsoluto = async (req, res) => {
 
 const verBoleta = async (req, res) => {
     try {
-        const { evento, sillas, votos, boletas } = await _datos(req.params.id, res.locals.user.id);
-        const lista = boletas.filter(b => !b.pendiente).map(b => ({ ...b, enviada: votosDe(b, votos).length > 0 }));
+        const { evento, sillas, esPresidente, votos, boletas } = await _datos(req.params.id, res.locals.user.id);
+        const lista = boletas.filter(b => !b.pendiente && (!b.desempate || juzgoLaRonda(b, votos)))
+            .map(b => ({ ...b, enviada: votosDe(b, votos).length > 0 }));
+        const normales = lista.filter(b => !b.desempate);
+        const desempates = lista.filter(b => b.desempate);
+        const porVotar = desempates.filter(b => !b.enviada);
         // Sigue la última enviada: un juez relevado no se queda atascado en las que juzgó otro.
-        const ultima = lista.reduce((u, b, i) => (b.enviada ? i : u), -1);
-        const actual = lista.find(b => b.id === req.query.b)
-            || lista.slice(ultima + 1).find(b => !b.enviada) || lista.find(b => !b.enviada) || lista[0] || null;
+        const ultima = normales.reduce((u, b, i) => (b.enviada ? i : u), -1);
+        const actual = lista.find(b => b.id === req.query.b) || porVotar[0]
+            || normales.slice(ultima + 1).find(b => !b.enviada) || normales.find(b => !b.enviada) || normales[0] || null;
         const misVotos = {};
         if (actual) votosDe(actual, votos).forEach(v => { misVotos[v.atleta_id] = v.posicion_asignada; });
+        const categoriaTop5 = actual && esPresidente && ['eliminatoria', 'semifinal'].includes(actual.fase)
+            ? actual.id.split(':')[0] : null;
 
-        res.render('eventos/boleta', { evento, sillas, boletas: lista, actual, misVotos });
+        res.render('eventos/boleta', {
+            evento, sillas, actual, misVotos, categoriaTop5, porVotar,
+            boletas: [...porVotar, ...normales, ...desempates.filter(b => b.enviada)],
+            previas: actual ? puntuacionesPrevias(actual, boletas, votos) : {}
+        });
     } catch (error) {
         console.error('Error abriendo boleta digital:', error.message);
         res.status(500).send('No se pudo abrir la boleta. Recarga la página.');
@@ -208,6 +289,7 @@ const enviarBoleta = async (req, res) => {
         if (!sillas.length) return rechazar(403, 'No tienes silla en ningún panel de este evento.');
         const boleta = boletas.find(b => b.id === req.body.boleta && !b.pendiente);
         if (!boleta) return rechazar(400, 'Esa boleta no existe.');
+        if (boleta.desempate && !juzgoLaRonda(boleta, votos)) return rechazar(403, 'Este desempate es de los jueces que juzgaron esa ronda.');
         const yaEnviada = 'Ya hay votos tuyos en esta boleta. Para corregir, avisa al estadístico.';
         if (votosDe(boleta, votos).length) return rechazar(409, yaEnviada);
 
@@ -223,6 +305,9 @@ const enviarBoleta = async (req, res) => {
         if (error?.code === '23505') return rechazar(409, yaEnviada);
         if (error) throw error;
 
+        // Si con esta boleta la ronda quedó completa y empatada, el desempate sale solo.
+        if (!boleta.desempate) await sincronizarDesempates(boleta.atletas[0].miembros[0].eventoCatId, boleta.fase);
+
         res.json({ estado: true, mensaje: 'Boleta enviada a la mesa de cómputo.' });
     } catch (error) {
         console.error('Error enviando boleta digital:', error.message);
@@ -230,4 +315,19 @@ const enviarBoleta = async (req, res) => {
     }
 };
 
-module.exports = { armarBoletas, filasDeVoto, verBoleta, enviarBoleta, verBoletasPapel, verBoletaAbsoluto };
+// La boleta abierta pregunta cada pocos segundos si hay un desempate que este juez deba votar.
+const verAvisos = async (req, res) => {
+    try {
+        const { votos, boletas } = await _datos(req.params.id, res.locals.user.id);
+        res.json({
+            desempates: boletas
+                .filter(b => b.desempate && juzgoLaRonda(b, votos) && !votosDe(b, votos).length)
+                .map(b => ({ id: b.id, titulo: b.titulo, etiqueta: b.etiqueta }))
+        });
+    } catch (error) {
+        console.error('Error consultando avisos de boleta:', error.message);
+        res.status(500).json({ desempates: [] });
+    }
+};
+
+module.exports = { armarBoletas, filasDeVoto, puntuacionesPrevias, juzgoLaRonda, verBoleta, enviarBoleta, verAvisos, verBoletasPapel, verBoletaAbsoluto };

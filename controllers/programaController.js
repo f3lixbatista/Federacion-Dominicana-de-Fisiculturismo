@@ -2,11 +2,11 @@
 // y es independiente del orden de salida: guardarlo nunca toca dorsales ni eventos_categorias.
 const { supabaseAdmin } = require('../config/supabase');
 const { resolverFaseAutomatica } = require('../services/votingService');
+const { EN_TARIMA, insertarJunto } = require('../services/ordenSalidaService');
 
 const FASES = { eliminatoria: 'Eliminatoria', semifinal: 'Semifinal', final: 'Final' };
 const NIVEL = { eliminatoria: 0, semifinal: 1, final: 2 };
 const TIPOS_ACTIVIDAD = ['Protocolo', 'Apertura', 'Premiación', 'Receso', 'Artístico', 'Actividad'];
-const EN_TARIMA = ['abierta activa', 'abierta exhibicion', 'exhibicion'];
 const CATEGORIAS_INVITADO = {
     juez_no_panel: 'Juez (fuera del panel)',
     staff: 'Staff',
@@ -38,15 +38,14 @@ function programaInicial(categorias, guardado) {
         return lista.map(s => ({ tipo: 'Categoría', evento_cat_id: cat.id, ...s }));
     };
 
+    const faltan = categorias.filter(c => !presentes.has(c.id));
     if (vigentes.some(b => b.fase)) {
-        const faltan = categorias.filter(c => !presentes.has(c.id));
-        return [...vigentes, ...faltan.map(primera), ...faltan.flatMap(siguientes)];
+        return insertarJunto(vigentes, categorias, faltan, c => [primera(c), ...siguientes(c)]);
     }
 
     // Programa heredado de la oficialización (sin fases): se respeta dónde estaba cada actividad.
     const base = vigentes.map(b => b.tipo === 'Categoría' ? primera(porId.get(b.evento_cat_id)) : b);
-    const faltan = categorias.filter(c => !presentes.has(c.id));
-    return [...base, ...faltan.map(primera), ...categorias.flatMap(siguientes)];
+    return [...insertarJunto(base, categorias, faltan, c => [primera(c)]), ...categorias.flatMap(siguientes)];
 }
 
 function normalizarPrograma(bloques, categorias) {

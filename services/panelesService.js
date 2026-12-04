@@ -5,7 +5,7 @@ const { supabaseAdmin } = require('../config/supabase');
 async function panelesDelEvento(idEvento) {
     const { data, error } = await supabaseAdmin
         .from('panel_sillas_jueces')
-        .select('numero_silla, profiles(id, nombre), paneles_jueces!inner(id, numero_panel, id_evento)')
+        .select('numero_silla, es_presidente, profiles(id, nombre), paneles_jueces!inner(id, numero_panel, id_evento)')
         .eq('paneles_jueces.id_evento', idEvento)
         .order('numero_silla', { ascending: true });
     if (error) throw error;
@@ -14,7 +14,7 @@ async function panelesDelEvento(idEvento) {
     (data || []).filter(s => s.profiles).forEach(s => {
         const p = s.paneles_jueces;
         if (!paneles.has(p.id)) paneles.set(p.id, { id: p.id, numero: p.numero_panel, jueces: [] });
-        paneles.get(p.id).jueces.push({ silla: s.numero_silla, id: s.profiles.id, nombre: s.profiles.nombre || 'Juez' });
+        paneles.get(p.id).jueces.push({ silla: s.numero_silla, id: s.profiles.id, nombre: s.profiles.nombre || 'Juez', presidente: !!s.es_presidente });
     });
     return [...paneles.values()].sort((a, b) => a.numero - b.numero);
 }

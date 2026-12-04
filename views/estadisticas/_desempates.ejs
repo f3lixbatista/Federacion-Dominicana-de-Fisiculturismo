@@ -1,0 +1,122 @@
+<%# Parámetros: desempates (estadoDesempates + boletaId), jueces (panel), idEvento, mesa (identifica la mesa al pedir o cancelar), fase, panelId %>
+<div id="panelEmpates"></div>
+
+<% desempates.forEach(d => { %>
+    <div class="card border-danger shadow-sm mb-3">
+        <div class="card-header bg-danger text-white fw-bold d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <span><i class="fas fa-balance-scale me-2"></i>Desempate por el <%= d.lugar %>° lugar: <%= d.dorsales.map(n => '#' + n).join(', ') %></span>
+            <span class="badge bg-light text-dark fs-6">Boletas <%= d.recibidos.length %> de <%= d.esperados.length %></span>
+        </div>
+        <div class="card-body">
+            <% if (!d.esperados.length) { %>
+                <div class="alert alert-warning py-2">Ningún juez de este panel votó la ronda empatada. Verifica el panel seleccionado.</div>
+            <% } else if (d.sigueEmpatado) { %>
+                <div class="alert alert-danger py-2 fw-bold">Los jueces siguen empatados: pídelo otra vez o cancélalo y que decida el presidente de mesa.</div>
+            <% } else if (d.completo) { %>
+                <div class="alert alert-success py-2 fw-bold">Decidido: <%= d.orden.map((n, i) => (d.lugar + i) + '° #' + n).join('   ') %>. Pulsa CALCULAR LUGARES para aplicarlo.</div>
+            <% } else { %>
+                <p class="small mb-2">Los jueces ya lo tienen en su boleta. Si votan en papel, digítalo aquí (1 = el mejor del grupo). Solo decide quién ocupa los puestos <%= d.lugar %>° al <%= d.lugar + d.dorsales.length - 1 %>°.</p>
+            <% } %>
+
+            <div class="table-responsive">
+                <table class="table table-bordered table-sm text-center align-middle">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Núm.</th>
+                            <th class="text-start">Atleta</th>
+                            <% d.esperados.forEach(id => { const juez = jueces.find(j => j.id === id); %>
+                                <th><%= juez ? 'Silla ' + juez.silla : 'Juez' %><br><span class="small text-muted"><%= juez ? juez.nombre : '' %></span></th>
+                            <% }) %>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <% d.atletas.forEach(a => { %>
+                            <tr>
+                                <td class="fw-bold fs-5"><%= a.dorsal %></td>
+                                <td class="text-start"><%= a.nombre %></td>
+                                <% d.esperados.forEach(id => { %>
+                                    <td class="p-1">
+                                        <input type="number" min="1" max="<%= d.atletas.length %>" inputmode="numeric"
+                                               class="form-control text-center fw-bold input-desempate" style="min-width:60px;"
+                                               value="<%= d.porJuez[id] && d.porJuez[id][a.dorsal] ? d.porJuez[id][a.dorsal] : '' %>"
+                                               data-juez="<%= id %>" data-atleta="<%= a.atletaId %>" data-cat="<%= a.eventoCatId %>" data-fase="<%= d.codigo %>">
+                                    </td>
+                                <% }) %>
+                            </tr>
+                        <% }) %>
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="d-flex flex-wrap gap-2">
+                <button type="button" class="btn btn-primary btn-sm fw-bold" onclick="location.reload()"><i class="fas fa-sync me-1"></i>Traer boletas enviadas</button>
+                <a class="btn btn-outline-dark btn-sm fw-bold" target="_blank" href="/estadisticas/<%= idEvento %>/boletas-cortar?desempate=<%= encodeURIComponent(d.boletaId) %>">
+                    <i class="fas fa-print me-1"></i>Boletas de papel
+                </a>
+                <% if (d.sigueEmpatado) { %>
+                    <button type="button" class="btn btn-dark btn-sm fw-bold" onclick="pedirDesempate({ lugar: <%= d.lugar %>, dorsales: [<%= d.dorsales.join(',') %>] })">Pedir otra vez</button>
+                <% } %>
+                <button type="button" class="btn btn-outline-danger btn-sm fw-bold" onclick="cancelarDesempate('<%= d.codigo %>')">Cancelar desempate</button>
+            </div>
+        </div>
+    </div>
+<% }) %>
+
+<script src="/js/desempate.js"></script>
+<script>
+const DESEMPATES = <%- JSON.stringify(desempates.map(d => ({ lugar: d.lugar, dorsales: d.dorsales, completo: d.completo, orden: d.orden, sigueEmpatado: d.sigueEmpatado }))) %>;
+const MESA_DESEMPATE = <%- JSON.stringify(mesa).replace(/</g, '\\u003c') %>;
+const FASE_DESEMPATE = <%- JSON.stringify(fase).replace(/</g, '\\u003c') %>;
+const PANEL_DESEMPATE = <%- JSON.stringify(panelId || null) %>;
+
+async function enviarDesempate(url, cuerpo) {
+    const resp = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo) });
+    if (resp.status === 403) throw new Error('Tu cuenta no tiene permiso para esta acción.');
+    const json = await resp.json();
+    if (!json.estado) throw new Error(json.mensaje || 'No se pudo completar.');
+    return json;
+}
+
+async function pedirDesempate(empate) {
+    if (!confirm('¿Pedir a los jueces que voten solo por ' + empate.dorsales.map(d => '#' + d).join(', ') + ' para decidir el ' + empate.lugar + '° lugar?')) return;
+    try {
+        const r = await enviarDesempate('/estadisticas/pedir-desempate', { ...MESA_DESEMPATE, fase: FASE_DESEMPATE, lugar: empate.lugar, dorsales: empate.dorsales });
+        alert(r.mensaje);
+        location.reload();
+    } catch (e) {
+        alert('Error: ' + e.message);
+    }
+}
+
+async function cancelarDesempate(codigo) {
+    if (!confirm('¿Cancelar este desempate? Valdrá el orden del cómputo.')) return;
+    try {
+        await enviarDesempate('/estadisticas/cancelar-desempate', { ...MESA_DESEMPATE, codigo });
+        location.reload();
+    } catch (e) {
+        alert('Error: ' + e.message);
+    }
+}
+
+document.querySelectorAll('.input-desempate').forEach(input => {
+    input.addEventListener('change', async () => {
+        input.classList.remove('border-success', 'border-danger', 'border-3');
+        const valor = Number(input.value);
+        if (!input.value) return;
+        if (!Number.isInteger(valor) || valor < 1 || valor > Number(input.max)) {
+            input.value = '';
+            return alert('La posición debe estar entre 1 y ' + input.max + '.');
+        }
+        try {
+            await enviarDesempate('/estadisticas/guardar-voto', {
+                eventoCatId: input.dataset.cat, juezId: input.dataset.juez, atletaId: input.dataset.atleta,
+                posicion: valor, fase: input.dataset.fase, panelId: PANEL_DESEMPATE || undefined
+            });
+            input.classList.add('border-success', 'border-3');
+        } catch (e) {
+            input.classList.add('border-danger', 'border-3');
+            alert('El voto NO se guardó: ' + e.message);
+        }
+    });
+});
+</script>

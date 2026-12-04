@@ -12,7 +12,7 @@
     <div class="row">
         <div class="col-lg-8">
             <div class="card shadow-sm">
-                <div class="card-header bg-primary text-white fw-bold">🎶 Lista de Reproducción por Puesto</div>
+                <div class="card-header bg-primary text-white fw-bold">🎶 Lista de Reproducción en Orden de Salida</div>
                 <div class="card-body p-0">
                     <div class="table-responsive">
                         <table class="table table-hover align-middle mb-0">
@@ -25,21 +25,24 @@
                                 </tr>
                             </thead>
                             <tbody>
-                                <% competidores.forEach(comp => { %>
-                                    <tr>
-                                        <td class="fw-bold fs-5 text-primary"><%= comp.numero_atleta %></td>
-                                        <td><%= comp.atletas?.nombre %></td>
-                                        <td class="small text-muted"><%= comp.eventos_categorias?.categorias?.nombre %></td>
-                                        <td class="text-center">
-                                            <% if(comp.musica_url) { %>
-                                                <button class="btn btn-success btn-sm" onclick="playMusic('<%= comp.musica_url %>', '<%= comp.atletas?.nombre %>')">
-                                                    <i class="fas fa-play"></i> REPRODUCIR
-                                                </button>
-                                            <% } else { %>
-                                                <span class="badge bg-secondary opacity-50">Sin Audio</span>
-                                            <% } %>
-                                        </td>
-                                    </tr>
+                                <% grupos.forEach((grupo, i) => { %>
+                                    <tr class="table-secondary"><td colspan="4" class="fw-bold text-uppercase small"><%= i + 1 %>. <%= grupo.bloque.nombre %></td></tr>
+                                    <% grupo.atletas.forEach(comp => { %>
+                                        <tr>
+                                            <td class="fw-bold fs-5 text-primary"><%= comp.numero_atleta %></td>
+                                            <td><%= comp.atletas?.nombre %></td>
+                                            <td class="small text-muted"><%= comp.eventos_categorias?.categorias?.nombre %></td>
+                                            <td class="text-center">
+                                                <% if(comp.musica_url) { %>
+                                                    <button class="btn btn-success btn-sm" data-url="<%= comp.musica_url %>" data-nombre="<%= comp.atletas?.nombre %>" onclick="playMusic(this.dataset.url, this.dataset.nombre)">
+                                                        <i class="fas fa-play"></i> REPRODUCIR
+                                                    </button>
+                                                <% } else { %>
+                                                    <span class="badge bg-secondary opacity-50">Sin Audio</span>
+                                                <% } %>
+                                            </td>
+                                        </tr>
+                                    <% }) %>
                                 <% }) %>
                             </tbody>
                         </table>

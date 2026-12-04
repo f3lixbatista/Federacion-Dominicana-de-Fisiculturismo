@@ -47,6 +47,7 @@ app.set('trust proxy', 1);
 app.set('view engine', 'ejs');
 app.set('views', path.join(__dirname, 'views'));
 app.use(express.static(path.join(__dirname, 'public')));
+app.locals.federacion = require('./config/federacion');
 
 // Inyección global de variables para el cliente (EJS). Va ANTES de los parsers del cuerpo: si uno de
 // ellos falla (cuerpo demasiado grande, JSON roto), la página de error también necesita estas

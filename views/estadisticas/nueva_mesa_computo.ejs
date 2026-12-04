@@ -101,6 +101,10 @@
             <button type="button" id="btnPremiar" class="btn btn-danger w-100 fw-bold py-3 text-wrap" onclick="premiar()" disabled><i class="fas fa-microphone me-2"></i>4. PREMIACIÓN AL MC</button>
         </div>
     </div>
+
+    <div class="mt-3">
+        <%- include('_desempates', { desempates, jueces, idEvento, mesa: { idEvento, disciplina: grupo.disciplina, modalidad: grupo.modalidad }, fase: 'absoluto', panelId: panelActivo ? panelActivo.id : null }) %>
+    </div>
 </div>
 
 <script>
@@ -133,6 +137,7 @@ function invalidarCalculo() {
     document.getElementById('selectGanador').disabled = true;
     document.getElementById('btnOficializar').disabled = true;
     document.getElementById('btnPremiar').disabled = true;
+    document.getElementById('panelEmpates').replaceChildren();
 }
 
 document.querySelectorAll('.input-voto').forEach(input => {
@@ -152,8 +157,12 @@ document.querySelectorAll('.input-voto').forEach(input => {
         });
         guardando.add(tarea);
         try {
-            await tarea;
+            const r = await tarea;
             input.classList.add('border-success', 'border-3');
+            if (r.desempateNuevo) {
+                alert('Hay empate en el primer lugar: el desempate ya salió a la boleta digital de los jueces.');
+                location.reload();
+            }
         } catch (e) {
             input.classList.add('border-danger', 'border-3');
             alert('El voto NO se guardó: ' + e.message);
@@ -188,18 +197,24 @@ function calcular() {
         return 0;
     };
     lista.sort(comparar);
-    lista.forEach((x, i) => {
+    const aplicado = Desempate.aplicar(lista.map(x => ({ ...x, dorsal: x.fila.cells[0].textContent, puntos: x.total, votosOriginales: x.votos })), DESEMPATES);
+    const final = aplicado.lista;
+    final.forEach(x => {
         x.fila.querySelector('.cell-total').textContent = x.total;
-        x.fila.querySelector('.cell-lugar').textContent = (i + 1) + '°';
+        x.fila.querySelector('.cell-lugar').textContent = x.lugar + '°';
     });
-    ordenCalculado = lista.map(x => x.id);
+    ordenCalculado = final.map(x => x.id);
+
+    const empates = Desempate.empates(final, { resueltos: aplicado.resueltos });
+    Desempate.pintar(document.getElementById('panelEmpates'), empates, aplicado, pedirDesempate);
 
     const select = document.getElementById('selectGanador');
-    select.replaceChildren(...lista.map(x => new Option('#' + x.fila.cells[0].textContent.trim() + ' ' + x.fila.cells[1].firstElementChild.textContent.trim(), x.id)));
-    select.disabled = false;
-    document.getElementById('btnOficializar').disabled = false;
+    select.replaceChildren(...final.map(x => new Option('#' + x.dorsal + ' ' + x.fila.cells[1].firstElementChild.textContent.trim(), x.id)));
+    select.disabled = aplicado.pendiente;
+    document.getElementById('btnOficializar').disabled = aplicado.pendiente;
     document.getElementById('btnPremiar').disabled = true;
-    if (lista.length > 1 && comparar(lista[0], lista[1]) === 0) alert('EMPATE TOTAL en el primer lugar: decide el presidente de mesa y elige al campeón en la lista.');
+    if (aplicado.pendiente) alert('Hay un desempate sin resolver: revisa el aviso debajo de los botones.');
+    else if (empates.some(e => e.lugar === 1 && e.total)) alert('EMPATE TOTAL en el primer lugar: pide el desempate a los jueces, o decide el presidente de mesa y elige al campeón en la lista.');
 }
 
 async function oficializar() {
