@@ -65,7 +65,7 @@
         <td><strong><%= atleta.idfdff || '---' %></strong></td>
         <td>
             <%= atleta.nombre %>
-            <% if(esInactivo) { %><br><small class="text-danger fw-bold"><i class="fas fa-lock"></i> REQUIERE VALIDACIÓN/PAGO</small><% } %>
+            <% if(esInactivo) { %><br><small class="text-danger fw-bold"><i class="fas fa-lock"></i> <%= estatus === 'deshabilitado' ? 'Membresía vencida, ¡renueva!' : 'REQUIERE VALIDACIÓN/PAGO' %></small><% } %>
         </td>
         <td><%= atleta.cedula %></td>
         <td class="text-center">

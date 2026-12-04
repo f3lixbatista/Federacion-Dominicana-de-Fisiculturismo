@@ -5,6 +5,7 @@ const webpush = require('web-push'); // Import web-push
 const { z } = require('zod');
 const votingService = require('../services/votingService');
 const { datosDeSalida, atletasPorSalida, ordenarPorSalida } = require('../services/ordenSalidaService');
+const { lugaresSinFinal, claveLugar } = require('../services/lugaresService');
 const XLSX = require('xlsx');
 const { invalidarPrefijo } = require('../services/cache');
 
@@ -534,14 +535,18 @@ const verReporteOficial = async (req, res) => {
             .select(`
                 id,
                 categorias ( nombre, modalidad ),
-                competidores ( id, numero_atleta, posicion_final, atletas ( nombre, provincia, gimnasio ) )
+                competidores ( id, atleta_id, numero_atleta, posicion_final, atletas ( nombre, provincia, gimnasio ) )
             `)
             .eq('evento_id', eventoId)
             .neq('estatus_logistica', 'cerrada')
             .order('orden_secuencia_categoria', { ascending: true });
 
+        const sinFinal = evento.estado === 'finalizado'
+            ? await lugaresSinFinal(eventoId, (relaciones || []).flatMap(rel => (rel.competidores || []).map(c => ({ ...c, evento_cat_id: rel.id }))))
+            : new Map();
+
         const reporteData = (relaciones || []).map(rel => {
-            let atletas = rel.competidores || [];
+            let atletas = (rel.competidores || []).map(c => ({ ...c, posicion_final: c.posicion_final || sinFinal.get(claveLugar(rel.id, c.numero_atleta)) || null }));
             atletas.sort((a, b) => (evento.estado === 'finalizado') 
                 ? (a.posicion_final || 99) - (b.posicion_final || 99) 
                 : (a.numero_atleta || 0) - (b.numero_atleta || 0));
@@ -887,7 +892,7 @@ async function _datosResultadosPublicos(id, marca) {
         .select(`
             id,
             categorias ( nombre, disciplina, modalidad ),
-            competidores ( numero_atleta, posicion_final, es_ganador_absoluto, atletas ( nombre, gimnasio, municipio ) )
+            competidores ( atleta_id, numero_atleta, posicion_final, es_ganador_absoluto, atletas ( nombre, gimnasio, municipio ) )
         `)
         .eq('evento_id', id)
         .order('orden_secuencia_categoria', { ascending: true });
@@ -903,14 +908,17 @@ async function _datosResultadosPublicos(id, marca) {
 
     const evento_cat_ids_marca = new Set(relacionesFiltradas.map(r => r.id));
 
+    const sinFinal = await lugaresSinFinal(id, relacionesFiltradas.flatMap(rel => (rel.competidores || []).map(c => ({ ...c, evento_cat_id: rel.id }))));
+
     const categorias = relacionesFiltradas
         .map(rel => ({
             nombre_categoria: rel.categorias?.nombre,
             atletas: (rel.competidores || [])
-                .filter(c => c.posicion_final)
-                .sort((a, b) => a.posicion_final - b.posicion_final)
+                .map(c => ({ ...c, lugar: c.posicion_final || sinFinal.get(claveLugar(rel.id, c.numero_atleta)) }))
+                .filter(c => c.lugar)
+                .sort((a, b) => a.lugar - b.lugar)
                 .map(a => ({
-                    posicion: a.posicion_final,
+                    posicion: a.lugar,
                     nombre: a.atletas?.nombre,
                     dorsal: a.numero_atleta,
                     team: mostrarCiudad ? (a.atletas?.municipio || '—') : (a.atletas?.gimnasio || 'Independiente')

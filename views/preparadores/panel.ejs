@@ -115,7 +115,7 @@
                                     </div>
                                 </div>
                                 <span class="badge <%= atl.estatus_afiliacion === 'habilitado' ? 'bg-success' : 'bg-warning text-dark' %> flex-shrink-0">
-                                    <%= atl.estatus_afiliacion === 'habilitado' ? 'ACTIVO' : 'PENDIENTE' %>
+                                    <%= atl.estatus_afiliacion === 'habilitado' ? 'ACTIVO' : atl.estatus_afiliacion === 'deshabilitado' ? 'VENCIDA' : 'PENDIENTE' %>
                                 </span>
                             </div>
                         <% }) %>

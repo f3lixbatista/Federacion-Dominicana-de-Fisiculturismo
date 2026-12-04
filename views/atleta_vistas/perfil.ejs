@@ -23,18 +23,25 @@
                 </p>
                 
                 <!-- ESTADO DE AFILIACIÓN -->
+                <% const vencida = atleta.estatus_afiliacion === 'deshabilitado'; %>
                 <div class="p-2 rounded mb-3 <%= atleta.estatus_afiliacion === 'habilitado' ? 'bg-success bg-opacity-10 text-success' : 'bg-danger bg-opacity-10 text-danger' %>">
+                    <% if (vencida) { %>
+                    <h5 class="fw-bold mb-0 py-1"><i class="fas fa-exclamation-circle"></i> Membresía vencida, ¡renueva!</h5>
+                    <% } else { %>
                     <span class="small fw-bold text-uppercase">Membresía FDFF</span>
                     <h5 class="fw-bold mb-0 mt-1">
                         <i class="fas <%= atleta.estatus_afiliacion === 'habilitado' ? 'fa-check-circle' : 'fa-times-circle' %>"></i>
                         <%= atleta.estatus_afiliacion ? atleta.estatus_afiliacion.toUpperCase() : 'PENDIENTE' %>
                     </h5>
+                    <% } %>
                 </div>
                 
                 <div class="text-start small text-muted border-top pt-3">
                     <p class="mb-1"><strong>Cédula:</strong> <%= atleta.cedula || '--' %></p>
                     <p class="mb-1"><strong>Sexo:</strong> <%= atleta.sexo || '--' %></p>
+                    <% if (!vencida) { %>
                     <p class="mb-0"><strong>Última Renovación:</strong> <%= atleta.fecha_ultima_renovacion || 'No registrada' %></p>
+                    <% } %>
                 </div>
             </div>
 

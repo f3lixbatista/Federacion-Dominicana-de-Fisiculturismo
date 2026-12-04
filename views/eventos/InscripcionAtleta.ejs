@@ -35,7 +35,11 @@
     <% } %>
 
     <h1 class="fw-bold mb-4">Inscripción a Competencias</h1>
-    
+
+    <% if (locals.atleta && locals.atleta.estatus_afiliacion === 'deshabilitado') { %>
+        <div class="alert alert-danger fw-bold fs-5 text-center"><i class="fas fa-exclamation-circle"></i> Membresía vencida, ¡renueva!</div>
+    <% } %>
+
     <% if (eventos.length > 0) { %>
         <% if (locals.error) { %>
             <div class="alert alert-danger"><%= error %></div>

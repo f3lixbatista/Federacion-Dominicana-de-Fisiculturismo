@@ -32,8 +32,12 @@
     </div>
 
     <div class="bg-light p-2 small">
-        <strong>ESTATUS MEMBRESÍA:</strong> <%= atleta.estatus_afiliacion.toUpperCase() %><br>
-        <strong>VIGENCIA:</strong> 31/DIC/<%= new Date().getFullYear() %>
+        <% if (atleta.estatus_afiliacion === 'deshabilitado') { %>
+        <strong>Membresía vencida, ¡renueva!</strong>
+        <% } else { %>
+        <strong>ESTATUS MEMBRESÍA:</strong> <%= (atleta.estatus_afiliacion || 'pendiente').toUpperCase() %><br>
+        <strong>VIGENCIA:</strong> <%= federacion.vigenciaMembresia %>
+        <% } %>
     </div>
 
     <div class="linea"></div>
@@ -59,10 +63,12 @@
         </div>
     </div>
 
+    <% if (atleta.estatus_afiliacion !== 'deshabilitado') { %>
     <p class="text-center mt-3 mb-0" style="font-size: 0.7rem;">
         Este documento certifica su afiliación y derecho a competencia.<br>
         Valide su pesaje oficial con este comprobante.
     </p>
+    <% } %>
 </div>
 
 <%- include("../template/footer") %>

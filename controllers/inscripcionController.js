@@ -2,6 +2,7 @@ const { supabase, supabaseAdmin } = require('../config/supabase');
 const { tienePermiso } = require('../services/permisosService');
 const { agruparAbsolutos } = require('./absolutosController');
 const { erroresFisicos, calcularEdad } = require('../services/elegibilidadService');
+const { lugaresSinFinal, claveLugar } = require('../services/lugaresService');
 const federacion = require('../config/federacion');
 
 const inscripcionPage = async (req, res) => {
@@ -202,7 +203,7 @@ const inscripcionAtletaPage = async (req, res) => {
         // Buscamos los datos del atleta logueado para el filtrado inteligente
         const { data: atleta } = await supabaseAdmin
             .from('atletas')
-            .select('nombre, fecha_nacimiento, sexo, peso, estatura')
+            .select('nombre, fecha_nacimiento, sexo, peso, estatura, estatus_afiliacion')
             .eq('id', res.locals.user.id)
             .single();
 
@@ -342,6 +343,19 @@ const pesajePage = async (req, res) => {
 // habilitado "EDITAR") y no se pueden crear pesajes duplicados por error.
 // Sexo y fecha de nacimiento se piden aqui porque la mayoria de los atletas
 // importados no los tiene y sin ellos no se puede inscribir.
+// La preselección web queda abierta a propósito con la membresía vencida; el veto
+// va solo en pesaje e inscripción asistida.
+async function _vetoPorAfiliacion(atletaId) {
+    const { data, error } = await supabaseAdmin
+        .from('atletas').select('estatus_afiliacion').eq('id', atletaId).maybeSingle();
+    if (error) throw error;
+    if (!data) return 'No se encontró el atleta.';
+    if (data.estatus_afiliacion === 'habilitado') return null;
+    return data.estatus_afiliacion === 'deshabilitado'
+        ? 'Membresía vencida, ¡renueva!'
+        : 'La afiliación del atleta todavía no está habilitada.';
+}
+
 const guardarPesajeEstacion = async (req, res) => {
     const { atletaId, eventoId, peso, estatura, sexo, fecha_nacimiento } = req.body;
     const kg = Number(peso);
@@ -358,6 +372,9 @@ const guardarPesajeEstacion = async (req, res) => {
     }
 
     try {
+        const vetado = await _vetoPorAfiliacion(atletaId);
+        if (vetado) return rechazar(vetado);
+
         const { data, error } = await supabaseAdmin
             .from('atletas')
             .update({
@@ -505,6 +522,9 @@ const guardarInscripcionAsistida = async (req, res) => {
         const esPrecioOferta = fechaLimite && ahora <= fechaLimite;
 
         const categoriasArray = [...new Set(Array.isArray(categoriasElegidas) ? categoriasElegidas : [categoriasElegidas])];
+
+        const vetado = await _vetoPorAfiliacion(atleta_id);
+        if (vetado) return res.status(403).json({ estado: false, mensaje: vetado });
 
         // Bloqueo real: el peso/estatura del atleta debe caer dentro de lo que exige
         // cada categoria elegida (o cumplir la formula de relacion talla-peso). Si el
@@ -861,7 +881,7 @@ const _buildListado = async (eventoId, tipo) => {
         supabaseAdmin.from('eventos').select('id, nombre, lugar, fecha_inicio').eq('id', eventoId).single(),
         supabaseAdmin.from('competidores')
             .select(`
-                evento_cat_id, numero_atleta, monto_total, posicion_final, es_ganador_absoluto,
+                evento_cat_id, atleta_id, numero_atleta, monto_total, posicion_final, es_ganador_absoluto,
                 atletas(nombre, municipio, preparador, peso, estatura, fecha_nacimiento),
                 eventos_categorias!inner(
                     id,
@@ -873,6 +893,8 @@ const _buildListado = async (eventoId, tipo) => {
             .eq('estatus_pesaje', 'aprobado')
             .order('numero_atleta', { ascending: true })
     ]);
+
+    const sinFinal = tipo === 'atletas' ? new Map() : await lugaresSinFinal(eventoId, comps || []);
 
     // Agrupar por categoría
     const catMap = new Map();
@@ -911,7 +933,7 @@ const _buildListado = async (eventoId, tipo) => {
             ciudad:  atl.municipio || '—',
             team:    atl.preparador || 'Independiente',
             param,
-            posicion: c.posicion_final || null
+            posicion: c.posicion_final || sinFinal.get(claveLugar(c.evento_cat_id, c.numero_atleta)) || null
         });
         catMap.get(catId).columna_param = columna_param;
     });
