@@ -1,0 +1,27 @@
+<style>
+    .doc-caja { display: flex; align-items: center; justify-content: center; width: 100%; aspect-ratio: 1.586; margin: 0; padding: 8px; border: 2px dashed #adb5bd; border-radius: 12px; background: #fff; cursor: pointer; overflow: hidden; text-align: center; }
+    .doc-caja:focus-within { border-color: #0d6efd; }
+    .doc-caja img { width: 100%; height: 100%; object-fit: contain; }
+    .doc-caja input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+</style>
+<div id="documentoIdentidad">
+    <label class="form-label small fw-bold" for="tipoDocumento">Tipo de identificación</label>
+    <select class="form-select mb-3" id="tipoDocumento" data-doc-tipo>
+        <option value="cedula">Cédula</option>
+        <option value="pasaporte">Pasaporte</option>
+    </select>
+    <div class="row g-3">
+        <% [['frente', 'Foto delantera'], ['dorso', 'Foto trasera']].forEach(([lado, titulo]) => { %>
+        <div class="col-md-6" data-doc-lado="<%= lado %>">
+            <p class="small fw-bold mb-1" data-doc-titulo><%= titulo %></p>
+            <label class="doc-caja position-relative">
+                <input type="file" accept="image/*">
+                <img alt="<%= titulo %>" style="display:none">
+                <span class="text-muted small" data-doc-vacio><i class="fas fa-id-card fa-2x d-block mb-2"></i>Toca para tomar o elegir la foto</span>
+            </label>
+        </div>
+        <% }) %>
+    </div>
+    <p class="small text-muted mt-2 mb-0"><i class="fas fa-lock me-1"></i>Se guarda en un archivo privado de la federación para verificar tu identidad. Solo la ven tú y el personal autorizado.</p>
+    <div class="alert alert-danger py-2 small mt-2 mb-0" data-doc-error style="display:none"></div>
+</div>

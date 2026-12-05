@@ -5,6 +5,22 @@ const atletasController = require('../controllers/atletasController');
 const multer = require('multer');
 const upload = multer({ storage: multer.memoryStorage() });
 const { cacheMiddleware } = require('../services/cache');
+const perfilAtletaController = require('../controllers/perfilAtletaController');
+const { LIMITE_BYTES } = require('../services/documentoIdentidadService');
+
+// Subidas con tope de tamaño que responden JSON: los formularios que las usan no esperan una página de error.
+const conTope = (campos) => {
+    const recibir = multer({ storage: multer.memoryStorage(), limits: { fileSize: LIMITE_BYTES, files: campos.length } }).fields(campos);
+    return (req, res, next) => recibir(req, res, (error) => {
+        if (!error) return next();
+        const mensaje = error.code === 'LIMIT_FILE_SIZE' ? 'El archivo pesa más de 5 MB.' : 'No se pudo recibir el archivo.';
+        res.status(400).json({ estado: false, mensaje });
+    });
+};
+const unComprobante = [conTope([{ name: 'comprobante', maxCount: 1 }]), (req, res, next) => {
+    req.file = req.files?.comprobante?.[0];
+    next();
+}];
 
 // 1. RUTA DE AFILIACIÓN (Fuera de requireAuth)
 router.post('/solicitar-afiliacion', atletasController.solicitarAfiliacion);
@@ -12,8 +28,10 @@ router.post('/solicitar-afiliacion', atletasController.solicitarAfiliacion);
 // 2. Middleware de protección para el resto de rutas
 router.use(requireAuth);
 
-// Comprobante de membresía (afiliación web)
-router.post('/subir-comprobante-membresia', upload.single('comprobante'), atletasController.subirComprobanteMembresía);
+// Comprobante de membresía (afiliación web y renovación)
+router.post('/subir-comprobante-membresia', unComprobante, atletasController.subirComprobanteMembresía);
+router.post('/perfil/datos', perfilAtletaController.actualizarMisDatos);
+router.post('/perfil/documento-identidad', conTope([{ name: 'frente', maxCount: 1 }, { name: 'dorso', maxCount: 1 }]), perfilAtletaController.subirMiDocumento);
 
 // Rutas de Perfil (Accesibles para el Atleta logueado)
 router.get('/perfil', atletasController.verPerfilPropio);

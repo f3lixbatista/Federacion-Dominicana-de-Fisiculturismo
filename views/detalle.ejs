@@ -234,6 +234,26 @@
 
 
 
+    <% if (locals.puedeVerDocumento) { %>
+    <div class="col-12">
+        <div class="card shadow-sm" style="border-radius: 15px;">
+            <div class="card-body">
+                <h5 class="fw-bold"><i class="fas fa-id-card me-2"></i>Documento de identidad</h5>
+                <% if (documento) { %>
+                    <small class="text-muted d-block mb-2"><%= documento.tipo === 'cedula' ? 'Cédula' : 'Pasaporte' %> subido el <%= documento.fecha.toLocaleDateString('es-DO', { timeZone: federacion.zonaHoraria }) %></small>
+                    <div class="row g-2">
+                        <% documento.fotos.forEach(f => { %>
+                            <div class="col-md-4"><a href="<%= f.url %>" target="_blank" rel="noopener"><img src="<%= f.url %>" class="img-fluid rounded border" alt="Documento, <%= f.lado %>"></a></div>
+                        <% }) %>
+                    </div>
+                <% } else { %>
+                    <small class="text-muted">El atleta no ha subido su cédula o pasaporte.</small>
+                <% } %>
+            </div>
+        </div>
+    </div>
+    <% } %>
+
     <!-- Dentro de tu formulario de detalleInscripcion.ejs -->
 <style>
     /* El estilo global pinta de verde los checkbox apagados y parece que ya está habilitado. */

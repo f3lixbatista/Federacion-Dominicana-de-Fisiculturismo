@@ -27,6 +27,7 @@
                 <div class="p-2 rounded mb-3 <%= atleta.estatus_afiliacion === 'habilitado' ? 'bg-success bg-opacity-10 text-success' : 'bg-danger bg-opacity-10 text-danger' %>">
                     <% if (vencida) { %>
                     <h5 class="fw-bold mb-0 py-1"><i class="fas fa-exclamation-circle"></i> Membresía vencida, ¡renueva!</h5>
+                    <a href="#renovacion" class="btn btn-danger btn-sm fw-bold mt-1">RENOVAR</a>
                     <% } else { %>
                     <span class="small fw-bold text-uppercase">Membresía FDFF</span>
                     <h5 class="fw-bold mb-0 mt-1">
@@ -91,6 +92,101 @@
 
         <!-- COLUMNA DERECHA: HISTORIAL DE COMPETENCIA FDFF -->
         <div class="col-lg-8">
+            <% if (!atleta.id) { %>
+                <div class="alert alert-info">
+                    Todavía no tienes ficha de atleta. <a href="/afiliacion" class="fw-bold">Solicita tu membresía</a>.
+                </div>
+            <% } else { %>
+            <% if (atleta.estatus_afiliacion !== 'habilitado') { %>
+                <div class="card border-danger shadow-sm mb-4" id="renovacion" style="border-radius: 15px;">
+                    <div class="card-header bg-danger text-white fw-bold">
+                        <i class="fas fa-sync-alt me-2"></i><%= vencida ? 'Renovar membresía' : 'Pago de membresía' %>
+                    </div>
+                    <div class="card-body">
+                        <% if (atleta.estatus_afiliacion === 'pendiente' && atleta.url_comprobante_membresia) { %>
+                            <p class="mb-0"><i class="fas fa-hourglass-half text-warning me-1"></i> Tu comprobante está en revisión. Te avisaremos cuando la membresía quede activa.</p>
+                        <% } else { %>
+                            <p class="small mb-2">Haz la transferencia y sube el comprobante. En el concepto escribe tu nombre y tu cédula.</p>
+                            <%- include("cuentas", { cuentas: cuentasBancarias }) %>
+                            <label class="form-label small fw-bold" for="comprobanteRenovacion">Comprobante (JPG, PNG o PDF, máx. 5 MB)</label>
+                            <div class="input-group">
+                                <input type="file" id="comprobanteRenovacion" class="form-control" accept="image/jpeg,image/png,image/webp,application/pdf">
+                                <button type="button" class="btn btn-danger fw-bold" id="btnRenovar" onclick="enviarRenovacion()">ENVIAR</button>
+                            </div>
+                        <% } %>
+                    </div>
+                </div>
+            <% } %>
+
+            <div class="card border-0 shadow-sm mb-4" style="border-radius: 15px;">
+                <div class="card-header bg-dark text-white fw-bold"><i class="fas fa-id-card me-2"></i>Mi documento de identidad</div>
+                <div class="card-body">
+                    <% if (documento) { %>
+                        <p class="small text-success mb-2"><i class="fas fa-check-circle me-1"></i>
+                            <%= documento.tipo === 'cedula' ? 'Cédula' : 'Pasaporte' %> recibido el <%= documento.fecha.toLocaleDateString('es-DO', { timeZone: federacion.zonaHoraria }) %>
+                        </p>
+                        <div class="row g-2 mb-3">
+                            <% documento.fotos.forEach(f => { %>
+                                <div class="col-6"><a href="<%= f.url %>" target="_blank" rel="noopener"><img src="<%= f.url %>" class="img-fluid rounded border" alt="Documento, <%= f.lado %>"></a></div>
+                            <% }) %>
+                        </div>
+                        <p class="small fw-bold mb-2">¿Cambiarlo? Sube las fotos nuevas:</p>
+                    <% } else { %>
+                        <p class="small text-muted">Todavía no has subido tu cédula o pasaporte.</p>
+                    <% } %>
+                    <%- include("../template/documentoIdentidad") %>
+                    <button type="button" class="btn btn-primary fw-bold mt-3" id="btnDocumento">GUARDAR DOCUMENTO</button>
+                </div>
+            </div>
+
+            <details class="card border-0 shadow-sm mb-4" style="border-radius: 15px;">
+                <summary class="card-header bg-dark text-white fw-bold" style="cursor: pointer;"><i class="fas fa-user-edit me-2"></i>Actualizar mis datos</summary>
+                <form class="card-body row g-3" id="formMisDatos">
+                    <%
+                        const campos = [
+                            ['nombre', 'Nombre(s) y apellido(s)', 'text', 'col-md-6'],
+                            ['cedula', 'Cédula', 'text', 'col-md-3'],
+                            ['pasaporte', 'Pasaporte', 'text', 'col-md-3'],
+                            ['fecha_nacimiento', 'Fecha de nacimiento', 'date', 'col-md-4'],
+                            ['sexo', 'Sexo', 'sexo', 'col-md-2'],
+                            ['estatura', 'Estatura (cm)', 'number', 'col-md-3'],
+                            ['peso', 'Peso (kg)', 'number', 'col-md-3'],
+                            ['celular', 'Celular', 'tel', 'col-md-4'],
+                            ['telfijo', 'Teléfono residencial', 'tel', 'col-md-4'],
+                            ['instagram', 'Instagram', 'text', 'col-md-4'],
+                            ['gimnasio', 'Gimnasio', 'text', 'col-md-6'],
+                            ['ocupacion', 'Ocupación', 'text', 'col-md-6'],
+                            ['calle', 'Calle y número', 'text', 'col-md-6'],
+                            ['sector', 'Sector / barrio', 'text', 'col-md-6'],
+                            ['municipio', 'Municipio', 'text', 'col-md-4'],
+                            ['provincia', 'Provincia', 'text', 'col-md-4'],
+                            ['pais', 'País', 'text', 'col-md-4'],
+                            ['nacionalidad', 'Nacionalidad', 'text', 'col-md-6'],
+                            ['postal', 'Código postal', 'text', 'col-md-6']
+                        ];
+                    %>
+                    <% campos.forEach(([campo, etiqueta, tipo, ancho]) => { const cerrado = bloqueados.includes(campo); %>
+                        <div class="<%= ancho %>">
+                            <label class="form-label small mb-1" for="dato_<%= campo %>"><%= etiqueta %><% if (cerrado) { %> <i class="fas fa-lock text-muted"></i><% } %></label>
+                            <% if (tipo === 'sexo') { %>
+                                <select class="form-select" id="dato_<%= campo %>" name="sexo" <%= cerrado ? 'disabled' : '' %>>
+                                    <option value="">Elija...</option>
+                                    <option value="F" <%= atleta.sexo === 'F' ? 'selected' : '' %>>Femenino</option>
+                                    <option value="M" <%= atleta.sexo === 'M' ? 'selected' : '' %>>Masculino</option>
+                                </select>
+                            <% } else { %>
+                                <input class="form-control" id="dato_<%= campo %>" name="<%= campo %>" type="<%= tipo %>" <%- tipo === 'number' ? 'step="0.01"' : '' %> maxlength="120" value="<%= atleta[campo] ?? '' %>" <%= cerrado ? 'disabled' : '' %>>
+                            <% } %>
+                        </div>
+                    <% }) %>
+                    <% if (bloqueados.length) { %>
+                        <p class="small text-muted mb-0"><i class="fas fa-lock me-1"></i>Los datos con candado los corrige la federación. Sube tu documento y pídelo.</p>
+                    <% } %>
+                    <div class="col-12"><button type="submit" class="btn btn-primary fw-bold" id="btnMisDatos">GUARDAR MIS DATOS</button></div>
+                </form>
+            </details>
+            <% } %>
+
             <!-- CENTRO DE SEGUIMIENTO DE INSCRIPCIÓN -->
             <% if (locals.evento) { %>
                 <div class="card shadow-sm border-0 mb-4" style="border-radius: 15px;">
@@ -123,7 +219,7 @@
                             <div class="bg-light p-3 rounded mb-3 border">
                                 <small class="text-muted d-block fw-bold">Monto a depositar:</small>
                                 <h4 class="fw-bold text-primary">RD$ <%= inscripcion.monto_total.toLocaleString() %></h4>
-                                <p class="small mb-0">Cuenta Corriente: 123456789 (Banreservas)</p>
+                                <%- include("cuentas", { cuentas: cuentasBancarias }) %>
                             </div>
 
                             <label class="form-label small fw-bold">Subir Comprobante de Depósito/Transferencia:</label>
@@ -573,6 +669,45 @@
         }
     }
 
+    async function enviarRenovacion() {
+        const archivo = document.getElementById('comprobanteRenovacion').files[0];
+        if (!archivo) return alert('Selecciona el comprobante.');
+        if (archivo.size > 5 * 1024 * 1024) return alert('El archivo pesa más de 5 MB.');
+        const btn = document.getElementById('btnRenovar');
+        btn.disabled = true;
+        const datos = new FormData();
+        datos.append('comprobante', archivo);
+        try {
+            const resultado = await (await fetch('/atletas/subir-comprobante-membresia', { method: 'POST', body: datos })).json();
+            if (!resultado.estado) throw new Error(resultado.mensaje);
+            alert(resultado.mensaje);
+            location.reload();
+        } catch (err) {
+            alert('Error: ' + err.message);
+            btn.disabled = false;
+        }
+    }
+
+    document.getElementById('formMisDatos')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const btn = document.getElementById('btnMisDatos');
+        btn.disabled = true;
+        try {
+            const resp = await fetch('/atletas/perfil/datos', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(Object.fromEntries(new FormData(e.target)))
+            });
+            const resultado = await resp.json();
+            if (!resultado.estado) throw new Error(resultado.mensaje);
+            alert(resultado.mensaje);
+            location.reload();
+        } catch (err) {
+            alert('Error: ' + err.message);
+            btn.disabled = false;
+        }
+    });
+
     async function enviarComentario(postId) {
         const input = document.querySelector(`.input-comentario-${postId}`);
         const comentario = input.value;
@@ -590,5 +725,21 @@
             alert("Error al enviar el comentario.");
         }
     }
+</script>
+<script type="module">
+    import { iniciarDocumentoIdentidad } from '/js/documento-identidad.js';
+    const documento = iniciarDocumentoIdentidad();
+    document.getElementById('btnDocumento')?.addEventListener('click', async (e) => {
+        const btn = e.currentTarget;
+        btn.disabled = true;
+        try {
+            await documento.enviar();
+            alert('Documento recibido.');
+            location.reload();
+        } catch (err) {
+            documento.avisar(err.message);
+            btn.disabled = false;
+        }
+    });
 </script>
 <%- include("../template/footer") %>

@@ -135,7 +135,7 @@
                     nombre.textContent = p.nombre;
                     const detalle = document.createElement('div');
                     detalle.className = 'small';
-                    detalle.textContent = [p.inscrito ? 'Inscrito' : '', p.equipo ? 'Equipo' : '', p.detalle].filter(Boolean).join(' · ');
+                    detalle.textContent = [p.inscrito ? 'Inscrito' : p.equipo ? '' : 'No inscrito', p.equipo ? 'Equipo' : '', p.detalle].filter(Boolean).join(' · ');
                     boton.append(nombre, detalle);
                     boton.onclick = () => elegirPersona(p.id);
                     return boton;

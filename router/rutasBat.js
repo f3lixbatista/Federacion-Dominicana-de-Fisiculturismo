@@ -16,7 +16,7 @@ router.get('/servicios', checkRole(['admin', 'estadistico', 'ejecutivo', 'prepar
 
 router.get('/afiliacion', requireAuth, async (req, res) => {
     try {
-        const [{ data: arrayPreparadores }, { data: cuentasBancarias }] = await Promise.all([
+        const [{ data: arrayPreparadores }, { data: cuentasBancarias }, { data: ficha }] = await Promise.all([
             supabase.from('preparadores')
                 .select('id, nombre_completo, gimnasio_labora')
                 .eq('estatus_afiliacion', 'habilitado')
@@ -24,10 +24,12 @@ router.get('/afiliacion', requireAuth, async (req, res) => {
             supabaseAdmin.from('cuentas_bancarias')
                 .select('*')
                 .eq('activa', true)
-                .order('banco', { ascending: true })
+                .order('banco', { ascending: true }),
+            supabaseAdmin.from('atletas').select('id').eq('id', res.locals.user.id).maybeSingle()
         ]);
 
         res.render('afiliacion', {
+            yaRegistrado: !!ficha,
             arrayPreparadores:  arrayPreparadores  || [],
             cuentasBancarias:   cuentasBancarias   || [],
             nuevoPrepId:    req.query.nuevo_prep_id    || null,

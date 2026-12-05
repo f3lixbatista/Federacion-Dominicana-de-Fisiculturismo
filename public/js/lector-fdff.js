@@ -16,8 +16,8 @@ import { leerDocumentoConCamara, rellenarCampos } from '/js/camara/lectorDocumen
 export const soloDigitos = (valor) => String(valor ?? '').replace(/\D/g, '');
 
 // `alLeer({ datos, advertencias, campos })` puede devolver `{ mensaje, nivel }` para reemplazar el aviso
-// por defecto (nivel: success | warning | danger | info).
-export function conectarLectorDocumento({ boton, avisoEn, tipo = 'cedula', titulo, mapa = {}, alLeer }) {
+// por defecto (nivel: success | warning | danger | info). `alFotos(archivos)` entrega las capturas.
+export function conectarLectorDocumento({ boton, avisoEn, tipo = 'cedula', titulo, mapa = {}, alLeer, alFotos }) {
   const btn = typeof boton === 'string' ? document.querySelector(boton) : boton;
   if (!btn) return;
 
@@ -33,7 +33,10 @@ export function conectarLectorDocumento({ boton, avisoEn, tipo = 'cedula', titul
       tipo,
       url: '/documentos',
       titulo,
-      alFotos: () => mostrar('Leyendo el documento…', 'info'),
+      alFotos: (archivos) => {
+        mostrar('Leyendo el documento…', 'info');
+        alFotos?.(archivos);
+      },
       alLeer: ({ datos, advertencias }) => {
         const campos = rellenarCampos(datos, mapa);
         const personalizado = alLeer?.({ datos, advertencias, campos });

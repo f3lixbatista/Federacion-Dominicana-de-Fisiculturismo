@@ -4,6 +4,9 @@ const { invalidarPrefijo } = require('../services/cache');
 const { conSiguienteIdfdff, buscarAtletaPorDocumento, formatearCedula } = require('../services/idfdffService');
 const { normalizarNombre } = require('../services/textoService');
 const federacion = require('../config/federacion');
+const documentos = require('../services/documentoIdentidadService');
+const { camposBloqueados, COLUMNAS } = require('../services/datosAtletaService');
+const { tienePermiso } = require('../services/permisosService');
 
 const listarAtletas = async (req, res) => {
     try {
@@ -181,7 +184,13 @@ const detalleAtleta = async (req, res) => {
             .eq('atleta_id', id)
             .order('created_at', { ascending: false });
 
-        res.render('detalle', { atleta: data, historial: historial || [], error: false });
+        // Quien solo puede ver atletas (p. ej. jueces) no ve documentos de identidad.
+        const puedeVerDocumento = tienePermiso(res.locals.user?.role, 'atletas', 'editar');
+        const documento = puedeVerDocumento
+            ? await documentos.conEnlaces(id).catch(e => { console.error('Error leyendo documento:', e.message); return null; })
+            : null;
+
+        res.render('detalle', { atleta: data, historial: historial || [], error: false, puedeVerDocumento, documento });
     } catch (error) {
         console.error('Error al obtener atleta:', error.message);
         res.render('detalle', { error: true, mensaje: 'No encontrado' });
@@ -202,6 +211,7 @@ const eliminarAtleta = async (req, res) => {
             .eq('id', id);
 
         if (error) throw error;
+        await documentos.borrar(id).catch(e => console.error('Quedó sin borrar el documento de un atleta eliminado:', id, e.message));
         res.json({ estado: true, mensaje: 'Eliminado!' });
     } catch (error) {
         console.error('Error al eliminar atleta:', error.message);
@@ -254,8 +264,9 @@ const solicitarAfiliacion = async (req, res) => {
     if (!usuarioId) return res.status(401).json({ estado: false, mensaje: "Sesión expirada" });
 
     try {
-        const { data: atletaExistente } = await supabaseAdmin
-            .from('atletas').select('idfdff, estatus_afiliacion').eq('id', usuarioId).maybeSingle();
+        const { data: atletaExistente, error: errExistente } = await supabaseAdmin
+            .from('atletas').select(`idfdff, ${COLUMNAS}`).eq('id', usuarioId).maybeSingle();
+        if (errExistente) throw errExistente;
 
         const repetido = await buscarAtletaPorDocumento({ cedula: req.body.cedula, pasaporte: req.body.pasaporte, excluirId: usuarioId });
         if (repetido) {
@@ -268,23 +279,41 @@ const solicitarAfiliacion = async (req, res) => {
         }
         datosAfiliacion.nombre = normalizarNombre(datosAfiliacion.nombre);
         // Campos que solo decide el personal: el formulario no puede habilitarse a sí mismo.
-        for (const campo of ['descargo_firmado', 'fecha_firma_descargo', 'pesaje_evento_id', 'pesaje_fecha', 'fecha_ultima_renovacion', 'created_at']) {
+        for (const campo of ['descargo_firmado', 'fecha_firma_descargo', 'pesaje_evento_id', 'pesaje_fecha', 'fecha_ultima_renovacion', 'created_at', 'url_comprobante_membresia', 'fecha_subida_membresia']) {
             delete datosAfiliacion[campo];
         }
         datosAfiliacion.estatus_afiliacion = atletaExistente?.estatus_afiliacion === 'habilitado' ? 'habilitado' : 'pendiente';
         if (datosAfiliacion.cedula) datosAfiliacion.cedula = formatearCedula(datosAfiliacion.cedula);
 
-        const guardar = (idfdff) => supabaseAdmin.from('atletas').upsert({ ...datosAfiliacion, idfdff });
+        if (atletaExistente) {
+            // Reenviar el formulario no borra lo que quedó en blanco ni cambia lo que ya está cerrado.
+            const cerrados = await camposBloqueados(usuarioId, atletaExistente);
+            for (const campo of Object.keys(datosAfiliacion)) {
+                if (datosAfiliacion[campo] == null || cerrados.has(campo)) delete datosAfiliacion[campo];
+            }
+            delete datosAfiliacion.id;
+            // El comprobante de una temporada vencida no vale para la renovación.
+            if (atletaExistente.estatus_afiliacion === 'deshabilitado') {
+                datosAfiliacion.url_comprobante_membresia = null;
+                datosAfiliacion.fecha_subida_membresia = null;
+            }
+        }
+
+        // Con ficha previa va un update: un upsert parcial choca con las columnas obligatorias.
+        const guardar = (idfdff) => atletaExistente
+            ? supabaseAdmin.from('atletas').update({ ...datosAfiliacion, idfdff }).eq('id', usuarioId)
+            : supabaseAdmin.from('atletas').upsert({ ...datosAfiliacion, idfdff });
         const { error } = atletaExistente?.idfdff
             ? await guardar(atletaExistente.idfdff)
             : await conSiguienteIdfdff(guardar);
 
         if (error) throw error;
+        const nombreFinal = datosAfiliacion.nombre || atletaExistente?.nombre;
 
         // Una cuenta de personal que llena el formulario conserva su rol.
         const rolActual = res.locals.user.role;
         await supabaseAdmin.from('profiles').update({
-            nombre: datosAfiliacion.nombre,
+            nombre: nombreFinal,
             email: req.body.email,
             ...(rolActual === 'general' ? { role: 'atleta' } : {})
         }).eq('id', usuarioId);
@@ -297,14 +326,26 @@ const solicitarAfiliacion = async (req, res) => {
     }
 };
 
-// Sube el comprobante de transferencia de la membresía (afiliación web)
+const TIPOS_COMPROBANTE = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'application/pdf': 'pdf' };
+
+// Sube el comprobante de transferencia de la membresía (afiliación web y renovación). Deja al atleta
+// en `pendiente`, que es lo que lista la cola de validación.
 const subirComprobanteMembresía = async (req, res) => {
     const usuarioId = res.locals.user?.id;
     if (!usuarioId) return res.status(401).json({ estado: false, mensaje: "Sesión expirada" });
     if (!req.file)  return res.status(400).json({ estado: false, mensaje: "No se recibió ningún archivo" });
+    const ext = TIPOS_COMPROBANTE[req.file.mimetype];
+    if (!ext) return res.status(400).json({ estado: false, mensaje: "Sube una imagen (JPG, PNG o WEBP) o un PDF." });
 
     try {
-        const ext  = req.file.originalname.split('.').pop() || 'jpg';
+        const { data: atleta, error: errAtleta } = await supabaseAdmin
+            .from('atletas').select('nombre, email, estatus_afiliacion').eq('id', usuarioId).maybeSingle();
+        if (errAtleta) throw errAtleta;
+        if (!atleta) return res.status(404).json({ estado: false, mensaje: "Primero completa tu afiliación." });
+        if (atleta.estatus_afiliacion === 'habilitado') {
+            return res.status(400).json({ estado: false, mensaje: "Tu membresía está vigente: no hace falta enviar comprobante." });
+        }
+
         const path = `membresia_${usuarioId}_${Date.now()}.${ext}`;
 
         const { error: storageErr } = await supabaseAdmin.storage
@@ -316,14 +357,15 @@ const subirComprobanteMembresía = async (req, res) => {
         const { data: { publicUrl } } = supabaseAdmin.storage
             .from('comprobantes-membresia').getPublicUrl(path);
 
-        await supabaseAdmin.from('atletas').update({
+        const { error: errGuardar } = await supabaseAdmin.from('atletas').update({
             url_comprobante_membresia: publicUrl,
-            fecha_subida_membresia:    new Date().toISOString()
+            fecha_subida_membresia:    new Date().toISOString(),
+            estatus_afiliacion:        'pendiente'
         }).eq('id', usuarioId);
+        if (errGuardar) throw errGuardar;
+        invalidarPrefijo('/atletas');
 
         // Notificar al atleta que su comprobante fue recibido
-        const { data: atleta } = await supabaseAdmin
-            .from('atletas').select('nombre, email').eq('id', usuarioId).single();
         const { notificarComprobanteRecibido } = require('../services/emailService');
         notificarComprobanteRecibido({ email: atleta?.email, nombre: atleta?.nombre, concepto: 'Membresía FDFF' }).catch(() => {});
 
@@ -504,7 +546,18 @@ const verPerfilPropio = async (req, res) => {
             }
         }
 
+        const [documento, bloqueados, { data: cuentasBancarias }] = await Promise.all([
+            atleta ? documentos.conEnlaces(usuarioId).catch(e => { console.error('Error leyendo documento:', e.message); return null; }) : null,
+            atleta ? camposBloqueados(usuarioId, atleta) : new Set(),
+            supabaseAdmin.from('cuentas_bancarias')
+                .select('banco, titular, tipo_cuenta, numero_cuenta, identificacion, moneda')
+                .eq('activa', true).order('banco', { ascending: true })
+        ]);
+
         res.render('atleta_vistas/perfil', {
+            documento,
+            bloqueados: [...bloqueados],
+            cuentasBancarias: cuentasBancarias || [],
             atleta: atleta || {},
             preparadores: preparadores || [],
             historial: historial || [],

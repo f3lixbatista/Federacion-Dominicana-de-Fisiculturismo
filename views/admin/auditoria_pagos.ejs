@@ -174,9 +174,12 @@
                                             <a href="<%= a.url_comprobante_membresia %>" target="_blank" class="btn btn-sm btn-outline-secondary">
                                                 <i class="fas fa-eye me-1"></i> Ver
                                             </a>
+                                            <a href="/atletas/<%= a.id %>" target="_blank" class="btn btn-sm btn-outline-primary">
+                                                <i class="fas fa-id-card me-1"></i> Ficha
+                                            </a>
                                         </td>
                                         <td class="text-center d-flex gap-1 justify-content-center">
-                                            <button onclick="validarMembresia('<%= a.id %>','<%= a.nombre %>')"
+                                            <button data-nombre="<%= a.nombre %>" onclick="validarMembresia('<%= a.id %>', this.dataset.nombre)"
                                                     class="btn btn-success btn-sm fw-bold">
                                                 <i class="fas fa-check me-1"></i> Activar
                                             </button>

@@ -2,7 +2,13 @@
 
 <div class="container ml-auto mr-auto caja pb-5">
     <h1 id="titulo" class="mx-4 my-4">Solicitud de Membresía</h1>
-        
+
+    <% if (locals.yaRegistrado) { %>
+        <div class="alert alert-info mx-4">
+            <i class="fas fa-info-circle me-1"></i> Ya tienes ficha en la federación. Para actualizar tus datos, subir tu documento o renovar la membresía entra a <a href="/atletas/perfil" class="fw-bold">tu perfil</a>.
+        </div>
+    <% } %>
+
     <div class="container border border-primary border-3 p-4 bg-white shadow-sm" style="border-radius: 15px;">
         <form id="formMembresia" class="row g-3 needs-validation was-validated">
 
@@ -69,6 +75,12 @@
             <div class="col-md-3 my-4">
                 <label class="form-label small">Ocupación</label>
                 <input type="text" class="form-control" name="ocupacion" required>
+            </div>
+
+            <h6 class="position-relative mt-5 opacity-25 fw-bold">DOCUMENTO DE IDENTIDAD</h6>
+
+            <div class="col-12">
+                <%- include("template/documentoIdentidad") %>
             </div>
 
             <h6 class="position-relative mt-5 opacity-25 fw-bold">DIRECCIÓN DE RESIDENCIA</h6>
@@ -205,6 +217,7 @@
                 <h5 class="fw-bold"><i class="fas fa-check-circle me-1"></i>¡Solicitud enviada!</h5>
                 <p class="mb-0">Para completar su afiliación, realice la transferencia y suba el comprobante.</p>
             </div>
+            <div id="avisoDocumento" class="alert alert-warning small" style="display:none"></div>
 
             <div class="card border-primary mb-4">
                 <div class="card-header bg-primary text-white fw-bold">
@@ -298,6 +311,11 @@
     if (formMembresia) {
         formMembresia.addEventListener('submit', async (e) => {
             e.preventDefault();
+            const documento = window.fotosDocumento;
+            if (documento?.hayFotos() && documento.faltante()) {
+                documento.avisar(documento.faltante());
+                return alert(documento.faltante());
+            }
             const btn = document.getElementById('btnEnviar');
             if (btn) btn.disabled = true;
 
@@ -353,6 +371,21 @@
                 if (!result.estado) throw new Error(result.mensaje);
 
                 sessionStorage.removeItem(STORAGE_KEY);
+
+                // La solicitud ya quedó guardada: si falla la foto, se puede subir luego desde el perfil.
+                let avisoDocumento = 'Puede subir la foto de su cédula o pasaporte desde su perfil.';
+                if (documento?.hayFotos()) {
+                    try {
+                        await documento.enviar();
+                        avisoDocumento = '';
+                    } catch (errorFoto) {
+                        avisoDocumento = `No se pudo guardar la foto del documento (${errorFoto.message}) Súbala desde su perfil.`;
+                    }
+                }
+                const cajaAviso = document.getElementById('avisoDocumento');
+                cajaAviso.textContent = avisoDocumento;
+                cajaAviso.style.display = avisoDocumento ? 'block' : 'none';
+
                 // Mostrar panel de pago en lugar de redirigir
                 document.getElementById('formMembresia').style.display = 'none';
                 document.getElementById('panelPago').style.display = 'block';
@@ -397,10 +430,20 @@
 
 <script type="module">
     import { conectarLectorDocumento } from '/js/lector-fdff.js';
+    import { iniciarDocumentoIdentidad } from '/js/documento-identidad.js';
+
+    window.fotosDocumento = iniciarDocumentoIdentidad();
+    // Las capturas que sirvieron para llenar el formulario quedan puestas como documento.
+    const usarCapturas = (tipo) => (archivos) => {
+        window.fotosDocumento.fijarTipo(tipo);
+        window.fotosDocumento.poner('frente', archivos[0]);
+        if (tipo === 'cedula') window.fotosDocumento.poner('dorso', archivos[1]);
+    };
 
     const campo = (nombre) => `#formMembresia [name="${nombre}"]`;
     conectarLectorDocumento({
         boton: '#btnLeerCedula', avisoEn: '#avisoLector', tipo: 'cedula', titulo: 'Cédula del atleta',
+        alFotos: usarCapturas('cedula'),
         mapa: {
             nombre_completo: campo('nombre'),
             cedula: campo('cedula'),
@@ -410,6 +453,7 @@
     });
     conectarLectorDocumento({
         boton: '#btnLeerPasaporte', avisoEn: '#avisoLector', tipo: 'pasaporte', titulo: 'Pasaporte del atleta',
+        alFotos: usarCapturas('pasaporte'),
         mapa: {
             nombre_completo: campo('nombre'),
             numero_pasaporte: campo('pasaporte'),
