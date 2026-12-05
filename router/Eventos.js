@@ -5,6 +5,7 @@ const eventosController = require('../controllers/eventosController');
 const estadisticasController = require('../controllers/estadisticasController');
 const programaController = require('../controllers/programaController');
 const boletaController = require('../controllers/boletaController');
+const calificacionJuecesController = require('../controllers/calificacionJuecesController');
 const cambiosController = require('../controllers/cambiosController');
 const porteriaController = require('../controllers/porteriaController');
 const panelesController = require('../controllers/panelesController');
@@ -101,6 +102,7 @@ const entrarYVolver = (req, res, next) => (res.locals.user ? next() : res.redire
 routerEventos.get('/:id/votacion', entrarYVolver, checkRole(['admin', 'juez']), boletaController.verBoleta);
 routerEventos.post('/:id/votacion', checkRole(['admin', 'juez']), boletaController.enviarBoleta);
 routerEventos.get('/:id/votacion/avisos', checkRole(['admin', 'juez']), boletaController.verAvisos);
+routerEventos.get('/:id/votacion/calificaciones', checkRole(['admin', 'juez']), calificacionJuecesController.misCalificaciones);
 
 // REPORTE OFICIAL
 routerEventos.get('/:id/reporte-oficial', checkPermiso('reportes', 'ver'), eventosController.verReporteOficial);

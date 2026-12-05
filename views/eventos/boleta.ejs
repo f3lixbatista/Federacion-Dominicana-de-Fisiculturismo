@@ -9,6 +9,12 @@
         </div>
     </div>
 
+    <% if (sillas.length) { %>
+        <div id="misCalificaciones" data-evento="<%= evento.id %>" data-juez="<%= user.id %>">
+            <button type="button" class="btn btn-outline-dark w-100 fw-bold mb-3" style="display:none"></button>
+        </div>
+    <% } %>
+
     <% const otroDesempate = porVotar.find(b => !actual || b.id !== actual.id); %>
     <a id="avisoDesempate" class="alert alert-danger d-block fw-bold text-decoration-none" style="<%= otroDesempate ? '' : 'display:none !important' %>"
        href="<%= otroDesempate ? '?b=' + encodeURIComponent(otroDesempate.id) : '#' %>">
@@ -16,7 +22,7 @@
     </a>
 
     <% if (evento.estado !== 'en_progreso') { %>
-        <div class="alert alert-warning">La competencia todavía no está en curso.</div>
+        <div class="alert alert-warning"><%= ['finalizado', 'cerrado'].includes(evento.estado) ? 'La competencia ya terminó.' : 'La competencia todavía no está en curso.' %></div>
     <% } else if (!sillas.length) { %>
         <div class="alert alert-warning">No tienes silla en ningún panel de este evento. Avisa a la mesa y vuelve a cargar la página.</div>
     <% } else if (!actual) { %>
@@ -227,5 +233,7 @@ async function enviarBoleta() {
 }
 </script>
 <% } %>
+
+<% if (sillas.length) { %><script src="/js/calificacion-juez.js"></script><% } %>
 
 <%- include("../template/footer") %>

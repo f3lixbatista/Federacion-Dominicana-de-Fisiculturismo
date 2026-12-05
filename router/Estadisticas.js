@@ -1,10 +1,11 @@
 const express = require('express');
 const router = express.Router();
-const { checkPermiso } = require('../middlewares/auth');
+const { checkPermiso, checkRole } = require('../middlewares/auth');
 const estadisticasController = require('../controllers/estadisticasController');
 const absolutosController = require('../controllers/absolutosController');
 const boletaController = require('../controllers/boletaController');
 const desempateController = require('../controllers/desempateController');
+const calificacionJuecesController = require('../controllers/calificacionJuecesController');
 
 // 1. VISTA PRINCIPAL DE ESTADÍSTICAS (LISTAR CATEGORÍAS/EVENTOS)
 router.get('/', estadisticasController.listarEstadisticas);
@@ -73,6 +74,10 @@ router.get('/:idEvento/boleta-absoluto', checkPermiso('computo', 'ver'), boletaC
 
 // MESA DE ESTADÍSTICAS — auditoría de votación por categoría/etapa (solo lectura)
 router.get('/:idEvento/mesa-estadisticas', checkPermiso('computo', 'ver'), estadisticasController.verMesaEstadisticas);
+
+// Calificación de jueces: por ahora solo estadísticos, ejecutivos y administración
+router.get('/:idEvento/calificacion-jueces', checkRole(['estadistico', 'ejecutivo']), calificacionJuecesController.verCalificacionJueces);
+router.post('/:idEvento/calificacion-jueces/enviar', checkRole(['estadistico']), calificacionJuecesController.enviarCalificaciones);
 
 // Boletas pequeñas para cortar, 9 por hoja
 router.get('/:idEvento/boletas-cortar', checkPermiso('pesaje', 'ver'), boletaController.verBoletasPapel);

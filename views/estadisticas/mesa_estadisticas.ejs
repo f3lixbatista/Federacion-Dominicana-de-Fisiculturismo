@@ -22,6 +22,9 @@
             <h4 class="mb-0"><i class="fas fa-table me-2 text-primary"></i>Mesa de Estadísticas</h4>
             <small class="text-muted"><%= evento.nombre %> — auditoría de votación por categoría y etapa</small>
         </div>
+        <% if (['admin', 'ejecutivo', 'estadistico'].includes(locals.user?.role)) { %>
+            <a href="/estadisticas/<%= evento.id %>/calificacion-jueces" class="btn btn-outline-primary btn-sm fw-bold"><i class="fas fa-user-check me-1"></i>Calificación de Jueces</a>
+        <% } %>
         <% if (puedeGestionarCola) { %>
             <button type="button" id="btnEnviarColaGlobal" class="btn btn-warning fw-bold <%= colaPendienteCount ? '' : 'disabled' %>"
                     onclick="enviarColaGlobal()" data-evento-id="<%= evento.id %>">

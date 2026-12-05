@@ -1,0 +1,226 @@
+<%- include("../template/cabecera", {tituloWeb: "Calificación de Jueces: " + evento.nombre}) %>
+
+<style>
+    .tabla-calif td, .tabla-calif th { text-align: center; vertical-align: middle; white-space: nowrap; }
+    .tabla-calif td:first-child, .tabla-calif th:first-child { text-align: left; position: sticky; left: 0; background: #fff; z-index: 1; }
+    .tabla-calif thead th, .tabla-calif thead th:first-child { background: #002D62; color: #fff; border: 1px solid #dee2e6; }
+    .tabla-calif td.nombre-atleta { text-align: left; white-space: normal; min-width: 150px; }
+    .tabla-calif td.dif-0, span.dif-0 { background-color: #d1e7dd; }
+    .tabla-calif td.dif-1, span.dif-1 { background-color: #fff3cd; }
+    .tabla-calif td.dif-2, span.dif-2 { background-color: #ffd8a8; }
+    .tabla-calif td.dif-3, span.dif-3 { background-color: #f5c2c7; }
+</style>
+
+<div class="p-3 divGeneral">
+    <div class="d-flex align-items-center justify-content-between mb-3 flex-wrap gap-2">
+        <div>
+            <h4 class="mb-0"><i class="fas fa-user-check me-2 text-primary"></i>Calificación de Jueces</h4>
+            <small class="text-muted"><%= evento.nombre %> — se calcula sola al oficializar cada categoría</small>
+        </div>
+        <a href="/eventos/<%= evento.id %>/centro-mando" class="btn btn-outline-secondary btn-sm">Centro de Mando</a>
+    </div>
+
+    <details class="alert alert-light border small">
+        <summary class="fw-bold">Cómo se califica</summary>
+        <ul class="mb-0 mt-2">
+            <li>Cada juez se compara con el resultado del panel calculado <b>sin su propio voto</b>.</li>
+            <li>Final: puesto exacto 10 puntos, a 1 puesto 6, a 2 puestos 3, a 3 o más 0. <b>Acertar el campeón vale doble.</b></li>
+            <li>Semifinal o eliminatoria: no importa el orden; 10 puntos por cada atleta de su corte que también clasifica para el panel.</li>
+            <li>Absoluto: solo el campeón (1.º 20, 2.º 6, 3.º 3).</li>
+            <li>En categorías de 2 atletas no hay aproximación: se acierta o no.</li>
+            <li>Se muestran dos cortes: todas las categorías, y solo las de <%= minimo %> o más atletas. Los desempates y el Top 5 de comparación no puntúan.</li>
+            <li>Nota = puntos obtenidos ÷ puntos posibles × 100.</li>
+        </ul>
+    </details>
+
+    <div class="card shadow-sm mb-3 border-warning">
+        <div class="card-body py-2 d-flex align-items-center justify-content-between flex-wrap gap-2">
+            <div class="small">
+                <div class="fw-bold">Entrega a los jueces</div>
+                <% if (!entrega.disponible) { %>
+                    <span class="text-danger">Todavía no se puede enviar: falta correr la migración 015 en la base de datos.</span>
+                <% } else { %>
+                    <%= Object.keys(entrega.enviadas).length %> enviadas · <%= entrega.porEnviar.length %> oficializadas sin enviar.
+                    Los jueces no ven nada hasta que se envíe.
+                    <% if (entrega.porEnviar.length) { %><div class="text-muted">Sin enviar: <%= entrega.porEnviar.join(' · ') %></div><% } %>
+                <% } %>
+            </div>
+            <% if (entrega.disponible && entrega.puedeEnviar) { %>
+                <button type="button" id="btnEnviarCalificaciones" class="btn btn-warning fw-bold" data-evento="<%= evento.id %>" data-cuantas="<%= entrega.porEnviar.length %>" <%= entrega.porEnviar.length ? '' : 'disabled' %>>
+                    <i class="fas fa-paper-plane me-1"></i>ENVIAR A LOS JUECES (<%= entrega.porEnviar.length %>)
+                </button>
+            <% } %>
+        </div>
+    </div>
+
+    <% if (!todas.categorias.length) { %>
+        <div class="alert alert-warning">Todavía no hay categorías oficializadas con votos.</div>
+    <% } else {
+        const cortes = [
+            { id: 'todas', titulo: 'Todas las categorías', datos: todas },
+            { id: 'grandes', titulo: minimo + ' o más atletas', datos: grandes }
+        ]; %>
+        <ul class="nav nav-tabs mb-3">
+            <% cortes.forEach((t, i) => { %>
+                <li class="nav-item">
+                    <button type="button" class="nav-link fw-bold <%= i ? '' : 'active' %>" data-bs-toggle="tab" data-bs-target="#corte-<%= t.id %>"><%= t.titulo %> (<%= t.datos.categorias.length %>)</button>
+                </li>
+            <% }) %>
+        </ul>
+
+        <div class="tab-content">
+            <% cortes.forEach((t, i) => { const { categorias, jueces, totalRondas, bloques } = t.datos; %>
+                <div class="tab-pane <%= i ? '' : 'show active' %>" id="corte-<%= t.id %>">
+                    <% if (!categorias.length) { %>
+                        <div class="alert alert-warning">Todavía no hay categorías de <%= minimo %> o más atletas oficializadas.</div>
+                    <% } else { %>
+                        <div class="card shadow-sm mb-3">
+                            <div class="card-header fw-bold">Categoría por categoría</div>
+                            <div class="table-responsive">
+                                <table class="table table-sm table-bordered mb-0 tabla-calif">
+                                    <thead>
+                                        <tr>
+                                            <th>Categoría</th><th>Bloque</th><th>Atletas</th>
+                                            <% jueces.forEach(j => { %><th><%= j.nombre %></th><% }) %>
+                                            <th>Promedio</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <% categorias.forEach(c => {
+                                            const notas = jueces.map(j => c.porJuez.get(j.id)?.nota).filter(n => n != null); %>
+                                            <tr>
+                                                <td>
+                                                    <a href="#detalle-<%= c.clave %>" class="enlace-detalle"><%= c.titulo %></a>
+                                                    <% if (entrega.enviadas[c.clave]) { %><i class="fas fa-check text-success ms-1" title="Enviada a los jueces"></i><% } %>
+                                                </td>
+                                                <td><%= c.bloque %></td>
+                                                <td><%= c.atletas %></td>
+                                                <% jueces.forEach(j => { const n = c.porJuez.get(j.id); %>
+                                                    <td title="<%= n ? n.puntos + ' de ' + n.maximo + ' puntos' : '' %>"><%= n ? n.nota.toFixed(1) : '—' %></td>
+                                                <% }) %>
+                                                <td class="fw-bold"><%= (notas.reduce((s, n) => s + n, 0) / notas.length).toFixed(1) %></td>
+                                            </tr>
+                                        <% }) %>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        <div class="card shadow-sm mb-3">
+                            <div class="card-header fw-bold">Por bloque y general</div>
+                            <div class="table-responsive">
+                                <table class="table table-sm table-bordered mb-0 tabla-calif">
+                                    <thead>
+                                        <tr>
+                                            <th>Juez</th><th>Rondas</th><th>General</th>
+                                            <% bloques.forEach(b => { %><th><%= b %></th><% }) %>
+                                            <th>Campeón</th><th>Puestos exactos</th><th>Fallos de 2+</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <% jueces.forEach(j => { %>
+                                            <tr class="<%= j.pocaMuestra ? 'text-muted' : '' %>">
+                                                <td class="fw-bold">
+                                                    <%= j.nombre %>
+                                                    <% if (j.pocaMuestra) { %><div class="small fw-normal">muestra insuficiente</div><% } %>
+                                                </td>
+                                                <td><%= j.rondas %> de <%= totalRondas %></td>
+                                                <td class="fw-bold fs-6"><%= j.general.nota.toFixed(1) %></td>
+                                                <% bloques.forEach(b => { %><td><%= j.bloques[b].nota == null ? '—' : j.bloques[b].nota.toFixed(1) %></td><% }) %>
+                                                <td><%= j.campeon.aciertos %> de <%= j.campeon.de %></td>
+                                                <td><%= j.exactos.aciertos %> de <%= j.exactos.de %></td>
+                                                <td><%= j.lejos %></td>
+                                            </tr>
+                                        <% }) %>
+                                    </tbody>
+                                </table>
+                            </div>
+                            <div class="card-footer small text-muted">«Muestra insuficiente»: juzgó menos de un tercio de las rondas de este corte.</div>
+                        </div>
+                    <% } %>
+                </div>
+            <% }) %>
+        </div>
+
+        <h6 class="fw-bold mt-4">Detalle por categoría, para estudiar en conjunto</h6>
+        <p class="small text-muted mb-2">
+            Color según la distancia entre lo que puso el juez y el panel sin su voto:
+            <span class="px-2 dif-0">exacto</span> <span class="px-2 dif-1">a 1</span> <span class="px-2 dif-2">a 2</span> <span class="px-2 dif-3">a 3 o más</span>.
+            En semifinal: verde acertó quién pasa; rojo pasó a alguien que el panel no; naranja dejó fuera a quien el panel pasa.
+        </p>
+
+        <% todas.categorias.forEach(c => { %>
+            <details class="card mb-2" id="detalle-<%= c.clave %>">
+                <summary class="card-header fw-bold"><%= c.titulo %> <span class="fw-normal text-muted small">· <%= c.bloque %> · <%= c.atletas %> atletas</span></summary>
+                <% c.rondas.forEach(r => {
+                    const votantes = todas.jueces.filter(j => r.jueces.has(j.id));
+                    const puestosDe = (dorsal) => votantes.map(j => r.jueces.get(j.id).suyos.get(dorsal)).filter(p => p != null);
+                    const media = (dorsal) => { const p = puestosDe(dorsal); return p.reduce((s, n) => s + n, 0) / (p.length || 1); };
+                    const dorsales = [...new Set(votantes.flatMap(j => [...r.jueces.get(j.id).suyos.keys()]))]
+                        .sort((a, b) => (c.oficial.get(a) ?? 999) - (c.oficial.get(b) ?? 999) || media(a) - media(b));
+                %>
+                    <div class="px-3 pt-2 fw-bold small text-uppercase"><%= r.etiqueta %></div>
+                    <div class="table-responsive px-2 pb-2">
+                        <table class="table table-sm table-bordered mb-0 tabla-calif">
+                            <thead>
+                                <tr>
+                                    <th>#</th><th>Atleta</th><th>Oficial</th><th title="Del mejor al peor puesto que le dieron">Rango</th>
+                                    <% votantes.forEach(j => { %><th><%= j.nombre %><div class="small fw-normal"><%= r.jueces.get(j.id).puntos %>/<%= r.jueces.get(j.id).maximo %></div></th><% }) %>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <% dorsales.forEach(d => { const p = puestosDe(d); const desde = Math.min(...p), hasta = Math.max(...p); %>
+                                    <tr>
+                                        <td class="fw-bold"><%= d %></td>
+                                        <td class="nombre-atleta"><%= c.nombres.get(d) %></td>
+                                        <td><%= c.oficial.has(d) ? c.oficial.get(d) + '°' : '—' %></td>
+                                        <td class="<%= hasta - desde >= 3 ? 'fw-bold text-danger' : '' %>"><%= desde === hasta ? desde : desde + '–' + hasta %></td>
+                                        <% votantes.forEach(j => {
+                                            const res = r.jueces.get(j.id);
+                                            const f = res.filas.find(x => x.dorsal === d);
+                                            let color = '';
+                                            if (f && res.tipo === 'clasificacion') color = f.puntos ? 'dif-0' : f.loPaso ? 'dif-3' : 'dif-2';
+                                            else if (f) color = 'dif-' + Math.min(f.diferencia, 3);
+                                        %>
+                                            <td class="<%= color %>" title="<%= f ? 'Panel sin su voto: ' + f.panel[0] + '°' + (f.panel[1] !== f.panel[0] ? '–' + f.panel[1] + '°' : '') : '' %>">
+                                                <%= res.suyos.has(d) ? res.suyos.get(d) + '°' : '—' %><%= f && f.campeon && f.puesto === 1 ? ' ★' : '' %>
+                                            </td>
+                                        <% }) %>
+                                    </tr>
+                                <% }) %>
+                            </tbody>
+                        </table>
+                    </div>
+                <% }) %>
+            </details>
+        <% }) %>
+    <% } %>
+
+    <% if (pendientes.length) { %>
+        <p class="small text-muted mt-3 mb-0"><b>Se calcularán al oficializar:</b> <%= pendientes.join(' · ') %></p>
+    <% } %>
+</div>
+
+<script>
+const btnEnviar = document.getElementById('btnEnviarCalificaciones');
+if (btnEnviar) btnEnviar.addEventListener('click', async () => {
+    if (!confirm('¿Enviar a los jueces ' + btnEnviar.dataset.cuantas + ' categoría(s)? Cada juez verá solo su calificación. No se puede deshacer.')) return;
+    btnEnviar.disabled = true;
+    try {
+        const resp = await fetch('/estadisticas/' + btnEnviar.dataset.evento + '/calificacion-jueces/enviar', { method: 'POST' });
+        const json = await resp.json();
+        alert(json.mensaje);
+        if (json.estado) return location.reload();
+    } catch (e) {
+        alert('No se pudo enviar. Revisa la conexión y vuelve a cargar la página.');
+    }
+    btnEnviar.disabled = false;
+});
+
+document.querySelectorAll('.enlace-detalle').forEach(a => a.addEventListener('click', () => {
+    const detalle = document.getElementById(a.getAttribute('href').slice(1));
+    if (detalle) detalle.open = true;
+}));
+</script>
+
+<%- include("../template/footer") %>

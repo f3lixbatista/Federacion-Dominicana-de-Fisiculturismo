@@ -170,6 +170,11 @@ const _btnOffStyle = 'opacity:.4;pointer-events:none;';
                         <a href="/estadisticas/<%= evento.id %>/mesa-estadisticas" class="btn btn-outline-dark text-start" title="Auditoría de votación por categoría y etapa — protestas, calidad de jueces">
                             <i class="fas fa-table me-2"></i> Mesa de Estadísticas
                         </a>
+                        <% if (['admin', 'ejecutivo', 'estadistico'].includes(locals.user?.role)) { %>
+                        <a href="/estadisticas/<%= evento.id %>/calificacion-jueces" class="btn btn-outline-dark text-start">
+                            <i class="fas fa-user-check me-2"></i> Calificación de Jueces
+                        </a>
+                        <% } %>
                         <a href="/estadisticas/<%= evento.id %>/absolutos" class="btn btn-outline-dark text-start">
                             <i class="fas fa-trophy me-2"></i> Gestión de Absolutos (Overall)
                         </a>
