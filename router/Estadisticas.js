@@ -6,6 +6,7 @@ const absolutosController = require('../controllers/absolutosController');
 const boletaController = require('../controllers/boletaController');
 const desempateController = require('../controllers/desempateController');
 const calificacionJuecesController = require('../controllers/calificacionJuecesController');
+const abierta = estadisticasController.conCompetenciaAbierta;
 
 // 1. VISTA PRINCIPAL DE ESTADÍSTICAS (LISTAR CATEGORÍAS/EVENTOS)
 router.get('/', estadisticasController.listarEstadisticas);
@@ -15,17 +16,17 @@ router.get('/', estadisticasController.listarEstadisticas);
 // 4. MESA DE CÓMPUTO PARA UNA CATEGORÍA ESPECÍFICA
 router.get('/mesa-computo/:eventoCatId', checkPermiso('computo', 'ver'), estadisticasController.verMesaComputo);
 
-router.post('/guardar-voto', checkPermiso('computo', 'editar'), estadisticasController.guardarVoto);
+router.post('/guardar-voto', checkPermiso('computo', 'editar'), abierta, estadisticasController.guardarVoto);
 
 // 5. OFICIALIZAR CATEGORÍA Y GUARDAR RESULTADOS FINALES
-router.post('/oficializar-categoria', checkPermiso('computo', 'editar'), estadisticasController.oficializarCategoria);
+router.post('/oficializar-categoria', checkPermiso('computo', 'editar'), abierta, estadisticasController.oficializarCategoria);
 
 // 7. MESA DE CÓMPUTO ESPECÍFICA PARA ABSOLUTOS
 router.get('/mesa-computo-absoluto', checkPermiso('computo', 'ver'), absolutosController.verMesaComputoAbsoluto);
 
 // 8. OFICIALIZAR GANADOR ABSOLUTO (Inyección de puntos a Team)
-router.post('/oficializar-absoluto', checkPermiso('computo', 'editar'), absolutosController.oficializarAbsoluto);
-router.post('/absoluto-mc', checkPermiso('computo', 'editar'), absolutosController.enviarAbsolutoMC);
+router.post('/oficializar-absoluto', checkPermiso('computo', 'editar'), abierta, absolutosController.oficializarAbsoluto);
+router.post('/absoluto-mc', checkPermiso('computo', 'editar'), abierta, absolutosController.enviarAbsolutoMC);
 
 // 10. PANEL DEL PRESIDENTE DE MESA
 router.get('/presidente-mesa/:eventoCatId', checkPermiso('computo', 'ver'), estadisticasController.soloEstadisticaOPresidente, estadisticasController.verPresidenteMesa);
@@ -38,17 +39,17 @@ router.post('/guardar-top5', checkPermiso('computo', 'crear'), estadisticasContr
 
 router.post('/llamar-top5', checkPermiso('computo', 'crear'), estadisticasController.soloEstadisticaOPresidente, estadisticasController.llamarTop5);
 router.get('/top5/:eventoCatId', checkPermiso('computo', 'ver'), estadisticasController.soloEstadisticaOPresidente, estadisticasController.obtenerTop5);
-router.post('/pedir-desempate', checkPermiso('computo', 'editar'), desempateController.pedirDesempate);
-router.post('/cancelar-desempate', checkPermiso('computo', 'editar'), desempateController.cancelarDesempate);
-router.post('/marcar-finalistas', checkPermiso('computo', 'editar'), estadisticasController.marcarFinalistas);
+router.post('/pedir-desempate', checkPermiso('computo', 'editar'), abierta, desempateController.pedirDesempate);
+router.post('/cancelar-desempate', checkPermiso('computo', 'editar'), abierta, desempateController.cancelarDesempate);
+router.post('/marcar-finalistas', checkPermiso('computo', 'editar'), abierta, estadisticasController.marcarFinalistas);
 
 // 15. ENVIAR CLASIFICADOS AL MC Y BACKSTAGE
-router.post('/enviar-clasificados-mc', checkPermiso('computo', 'editar'), estadisticasController.enviarClasificadosMC);
-router.post('/resultados-mc', checkPermiso('computo', 'editar'), estadisticasController.enviarResultadosMC);
+router.post('/enviar-clasificados-mc', checkPermiso('computo', 'editar'), abierta, estadisticasController.enviarClasificadosMC);
+router.post('/resultados-mc', checkPermiso('computo', 'editar'), abierta, estadisticasController.enviarResultadosMC);
 
-// COLA DE RESULTADOS FINALES (Mesa de Estadísticas → Monitor MC, por tandas)
-router.post('/agregar-cola-resultados', checkPermiso('computo', 'editar'), estadisticasController.agregarColaResultados);
-router.post('/enviar-cola-resultados', checkPermiso('computo', 'editar'), estadisticasController.enviarColaResultados);
+// COLA DE RESULTADOS FINALES (Mesa Técnica → Monitor MC, por tandas)
+router.post('/agregar-cola-resultados', checkPermiso('computo', 'editar'), abierta, estadisticasController.agregarColaResultados);
+router.post('/enviar-cola-resultados', checkPermiso('computo', 'editar'), abierta, estadisticasController.enviarColaResultados);
 
 // 11. IMPRESIÓN MASIVA DE CERTIFICADOS
 router.get('/imprimir-certificados/:eventoId', checkPermiso('reportes', 'ver'), estadisticasController.imprimirCertificadosMasivos);
@@ -72,8 +73,8 @@ router.get('/:idEvento/imprimir-absolutos', checkPermiso('reportes', 'ver'), abs
 router.get('/:idEvento/imprimir-certificados-absolutos', checkPermiso('reportes', 'ver'), absolutosController.imprimirCertificadosAbsolutos);
 router.get('/:idEvento/boleta-absoluto', checkPermiso('computo', 'ver'), boletaController.verBoletaAbsoluto);
 
-// MESA DE ESTADÍSTICAS — auditoría de votación por categoría/etapa (solo lectura)
-router.get('/:idEvento/mesa-estadisticas', checkPermiso('computo', 'ver'), estadisticasController.verMesaEstadisticas);
+// La auditoría de votación vive ahora en la Mesa Técnica.
+router.get('/:idEvento/mesa-estadisticas', (req, res) => res.redirect(`/eventos/${encodeURIComponent(req.params.idEvento)}/mesa-tecnica-actual`));
 
 // Calificación de jueces: por ahora solo estadísticos, ejecutivos y administración
 router.get('/:idEvento/calificacion-jueces', checkRole(['estadistico', 'ejecutivo']), calificacionJuecesController.verCalificacionJueces);

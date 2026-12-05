@@ -2,19 +2,21 @@ const { supabase, supabaseAdmin } = require('../config/supabase');
 const QRCode = require('qrcode');
 const votingService = require('../services/votingService');
 const { tienePermiso } = require('../services/permisosService');
-const { panelesDelEvento, elegirPanel, votosFueraDelPanel } = require('../services/panelesService');
+const { panelesDelEvento, elegirPanel, votosFueraDelPanel, soloJuzga } = require('../services/panelesService');
 const { unirPorDorsal } = require('../services/dorsalService');
 const { normalizarNombre } = require('../services/textoService');
 const { certificadosAbsolutos } = require('./absolutosController');
 const { ordenarPorSalida, categoriaActualDelEvento } = require('../services/ordenSalidaService');
 const { ordenarTop5, corteTop5 } = require('../services/top5Service');
 const {
-    leerDesempate, resolverDesempate, estadoDesempates, puntosDeRonda,
+    leerDesempate, estadoDesempates, puntosDeRonda,
     sincronizarDesempates, bloqueoPorDesempate, limpiarDesempates
 } = require('../services/desempateService');
 const { leerTodo } = require('../services/consultasService');
+const { FASES, ultimaFaseVotada, desempatesVotados, calcularRonda } = require('../services/rondasService');
 
 const conNombre = (eventosCategorias) => eventosCategorias.map(c => ({ ...c, nombre: c.categorias?.nombre }));
+const COMPETENCIA_CERRADA = ['finalizado', 'cerrado'];
 
 const listarEstadisticas = async (req, res) => {
     // Redirigimos a eventos ya que la gestión ahora es por evento individual
@@ -115,6 +117,41 @@ const calcularPosiciones = async (req, res) => {
     }
 };
 
+// Las categorías que tienen algo que ver en la mesa, en orden de salida.
+function categoriasDeMesa({ categorias, competidores, votos, cronograma, cola }) {
+    const conAtletas = new Set(competidores.map(c => c.evento_cat_id));
+    const conVotos = new Set(votos.map(v => v.evento_cat_id));
+    const oficiales = new Set(competidores.filter(c => c.posicion_final != null).map(c => c.evento_cat_id));
+    const enCola = new Set((cola || []).map(c => c.evento_cat_id));
+    const visibles = categorias.filter(c => conVotos.has(c.id) || (c.estatus_logistica !== 'cerrada' && conAtletas.has(c.id)));
+    return ordenarPorSalida(conNombre(visibles), cronograma)
+        .map(c => ({ id: c.id, nombre: c.nombre, oficial: oficiales.has(c.id), conVotos: conVotos.has(c.id), enCola: enCola.has(c.id) }));
+}
+
+async function datosDeMesa(idEvento) {
+    const [evento, categorias, competidores] = await Promise.all([
+        supabaseAdmin.from('eventos').select('estado, cronograma_mc, cola_estadisticas_pendiente').eq('id', idEvento).single(),
+        supabaseAdmin.from('eventos_categorias')
+            .select('id, orden_secuencia_categoria, estatus_logistica, categorias(nombre)')
+            .eq('evento_id', idEvento)
+            .order('orden_secuencia_categoria', { ascending: true }),
+        leerTodo(() => supabaseAdmin.from('competidores')
+            .select('id, evento_cat_id, atleta_id, numero_atleta, posicion_final, puntos_totales, clasificado_fase, fase_actual, atletas(nombre)')
+            .eq('id_evento', idEvento)
+            .eq('estatus_pesaje', 'aprobado'))
+    ]);
+    const error = evento.error || categorias.error;
+    if (error) throw error;
+    const ids = categorias.data.map(c => c.id);
+    const votos = ids.length
+        ? await leerTodo(() => supabaseAdmin.from('votaciones_jueces')
+            .select('id, evento_cat_id, atleta_id, juez_id, posicion_asignada, panel_id, fase_competencia')
+            .in('evento_cat_id', ids))
+        : [];
+    return { evento: evento.data, categorias: categorias.data, competidores, votos };
+}
+
+// La mesa técnica: se opera la categoría y fase elegidas y se auditan las demás rondas.
 const verMesaComputo = async (req, res) => {
     const { eventoCatId } = req.params;
     const { fase = 'auto' } = req.query; // eliminatoria, semifinal, final_r1, final_r2
@@ -124,52 +161,42 @@ const verMesaComputo = async (req, res) => {
             .select('evento_id, categorias(nombre)')
             .eq('id', eventoCatId)
             .single();
-
         if (errCat) throw errCat;
+        const idEvento = categoriaRel.evento_id;
 
-        const { data: filas } = await supabaseAdmin
-            .from('competidores')
-            .select('evento_cat_id, atleta_id, numero_atleta, puntos_totales, clasificado_fase, fase_actual, atletas(nombre)')
-            .eq('evento_cat_id', eventoCatId)
-            .eq('estatus_pesaje', 'aprobado')
-            .order('numero_atleta', { ascending: true });
+        const [{ evento, categorias, competidores, votos }, paneles] = await Promise.all([datosDeMesa(idEvento), panelesDelEvento(idEvento)]);
+        if (soloJuzga(res.locals.user, paneles)) {
+            return res.status(403).render('404', { titulo: 'Acceso Denegado', descripcion: 'Quien juzga no ve los votos de los demás jueces.' });
+        }
+        const cerrada = COMPETENCIA_CERRADA.includes(evento.estado);
+        const soloLectura = cerrada || !tienePermiso(res.locals.user?.role, 'computo', 'editar');
+
+        const filas = competidores.filter(c => c.evento_cat_id === eventoCatId)
+            .sort((a, b) => (a.numero_atleta || 0) - (b.numero_atleta || 0));
         const todos = unirPorDorsal(filas);
         // Hay finalistas marcados cuando alguien de la categoría quedó fuera.
         const finalistas = todos.some(a => a.clasificado_fase === false) ? todos.filter(a => a.clasificado_fase !== false) : [];
+        const votosCat = votos.filter(v => v.evento_cat_id === eventoCatId);
 
-        const { data: categorias, error: errCats } = await supabaseAdmin
-            .from('eventos_categorias')
-            .select('id, orden_secuencia_categoria, categorias(nombre), competidores(estatus_pesaje)')
-            .eq('evento_id', categoriaRel.evento_id)
-            .neq('estatus_logistica', 'cerrada')
-            .order('orden_secuencia_categoria', { ascending: true });
-        if (errCats) throw errCats;
-
-        const { data: evento, error: errEv } = await supabaseAdmin
-            .from('eventos').select('cronograma_mc').eq('id', categoriaRel.evento_id).single();
-        if (errEv) throw errEv;
-
-        // Lógica Automática de Fase (Si no se fuerza por URL)
+        // Sin fase elegida: la que toca por cantidad de atletas, o una posterior si ya tiene votos.
         let faseTrabajo = fase;
         if (fase === 'auto') {
-            faseTrabajo = finalistas.length ? 'final_r1' : votingService.resolverFaseAutomatica(todos.length);
+            const esperada = finalistas.length ? 'final_r1' : votingService.resolverFaseAutomatica(todos.length);
+            const votada = ultimaFaseVotada(votosCat);
+            faseTrabajo = votada && (soloLectura || FASES.indexOf(votada) > FASES.indexOf(esperada)) ? votada : esperada;
         }
         const atletas = faseTrabajo.startsWith('final') && finalistas.length ? finalistas : todos;
+        const votosEmitidos = votosCat.filter(v => v.fase_competencia === faseTrabajo);
 
-        const todosVotos = await leerTodo(() => supabaseAdmin
-            .from('votaciones_jueces')
-            .select('id, evento_cat_id, atleta_id, juez_id, posicion_asignada, panel_id, fase_competencia')
-            .eq('evento_cat_id', eventoCatId));
-        const votosEmitidos = todosVotos.filter(v => v.fase_competencia === faseTrabajo);
-
-        const paneles = await panelesDelEvento(categoriaRel.evento_id);
         const panel = elegirPanel(paneles, { pedido: req.query.panel, preferido: req.query.prefer, votos: votosEmitidos });
         // El desempate del absoluto se maneja en su propia mesa.
-        const desempates = faseTrabajo === 'absoluto' ? [] : estadoDesempates({ fase: faseTrabajo, filas, votos: todosVotos, jueces: panel?.jueces })
+        const desempates = faseTrabajo === 'absoluto' ? [] : estadoDesempates({ fase: faseTrabajo, filas, votos: votosCat, jueces: panel?.jueces })
             .map(d => ({ ...d, boletaId: `${eventoCatId}:${d.codigo}` }));
+        const pedidos = new Set(desempates.map(d => d.codigo));
+        const decididos = desempatesVotados(faseTrabajo, todos, votosCat).filter(d => !pedidos.has(d.codigo));
 
         // Los puntos de la ronda 1 salen de sus votos: lo guardado ya incluye la ronda 2 si se oficializó.
-        const votosR1 = todosVotos.filter(v => v.fase_competencia === 'final_r1');
+        const votosR1 = votosCat.filter(v => v.fase_competencia === 'final_r1');
         const puntosR1 = faseTrabajo === 'final_r2' && votosR1.length
             ? puntosDeRonda({ fase: 'final_r1', filas, votos: votosR1, jueces: (elegirPanel(paneles, { votos: votosR1 })?.jueces || []).map(j => j.id) })
             : null;
@@ -183,8 +210,12 @@ const verMesaComputo = async (req, res) => {
         });
         votosEmitidos.forEach(v => { if (porIntegrante[v.atleta_id]) porIntegrante[v.atleta_id][v.juez_id] = v.posicion_asignada; });
 
+        const lista = categoriasDeMesa({ categorias, competidores, votos, cronograma: evento.cronograma_mc, cola: evento.cola_estadisticas_pendiente });
+        const otrasRondas = FASES.filter(x => x !== faseTrabajo && votosCat.some(v => v.fase_competencia === x))
+            .map(x => calcularRonda({ fase: x, atletas: todos, filas, votos: votosCat, paneles }));
+
         res.render('estadisticas/computo', {
-            eventoId: categoriaRel.evento_id,
+            eventoId: idEvento,
             catRelId: eventoCatId,
             categoriaNombre: categoriaRel?.categorias?.nombre,
             jueces: panel?.jueces || [],
@@ -192,14 +223,23 @@ const verMesaComputo = async (req, res) => {
             panelActivo: panel,
             votosFuera: votosFueraDelPanel(panel, votosEmitidos),
             desempates,
+            decididos,
             finalistas: finalistas.map(a => a.numero_atleta),
-            atletas: (atletas || []).map(a => ({ id: a.atleta_id, dorsal: a.numero_atleta, nombre: a.atletas?.nombre || '—', puntos_r1: (puntosR1 ? puntosR1[a.numero_atleta] : a.puntos_totales) || 0 })),
+            atletas: atletas.map(a => ({
+                id: a.atleta_id, dorsal: a.numero_atleta, nombre: a.atletas?.nombre || '—',
+                puntos_r1: (puntosR1 ? puntosR1[a.numero_atleta] : a.puntos_totales) || 0,
+                oficial: a.posicion_final || null
+            })),
             mapaVotos,
             faseTrabajo,
-            categorias: ordenarPorSalida(conNombre(categorias.filter(c => c.competidores.some(x => x.estatus_pesaje === 'aprobado'))), evento.cronograma_mc)
-                .map(c => ({ id: c.id, nombre: c.nombre }))
+            categorias: lista,
+            otrasRondas,
+            soloLectura,
+            cerrado: cerrada,
+            colaPendiente: (evento.cola_estadisticas_pendiente || []).length
         });
     } catch (error) {
+        console.error('Error cargando la mesa de cómputo:', error.message);
         res.status(500).send('Error: ' + error.message);
     }
 };
@@ -209,7 +249,7 @@ const guardarVoto = async (req, res) => {
     const { eventoCatId, juezId, atletaId, posicion, fase, panelId } = req.body;
     const lugar = Number(posicion);
     if (!eventoCatId || !juezId || !atletaId || !Number.isInteger(lugar) || lugar < 1
-        || (![...FASES_ORDEN, 'absoluto'].includes(fase) && !leerDesempate(fase))) {
+        || (![...FASES, 'absoluto'].includes(fase) && !leerDesempate(fase))) {
         return res.status(400).json({ estado: false, mensaje: 'Voto incompleto o no válido.' });
     }
 
@@ -280,7 +320,7 @@ const oficializarCategoria = async (req, res) => {
         const errors = finalResults.filter(r => r.error);
         
         if (errors.length > 0) throw new Error("Algunos resultados no pudieron actualizarse.");
-        await limpiarDesempates([eventoCatId], FASES_ORDEN);
+        await limpiarDesempates([eventoCatId], FASES);
 
         res.json({ estado: true, mensaje: "Categoría oficializada. Resultados publicados." });
     } catch (error) {
@@ -288,168 +328,6 @@ const oficializarCategoria = async (req, res) => {
     }
 };
 
-const FASES_ORDEN = ['eliminatoria', 'semifinal', 'final_r1', 'final_r2'];
-const FASES_LABEL = {
-    eliminatoria: 'Eliminatoria',
-    semifinal: 'Semifinal',
-    final_r1: 'Final — Ronda 1',
-    final_r2: 'Final — Ronda 2'
-};
-
-/**
- * Vista de solo lectura (auditoría/protestas/calidad de jueces): todas las
- * categorías del evento como pestañas, y dentro de cada una un bloque de
- * tabla por cada etapa que realmente tenga votos registrados. Reusa
- * votingService.calcularPosicionesFinales — el mismo cálculo real que usa
- * la Mesa de Cómputo operativa — para no reimplementar el algoritmo IFBB
- * por tercera vez.
- */
-const verMesaEstadisticas = async (req, res) => {
-    const { idEvento } = req.params;
-    try {
-        const { data: evento, error: errEvento } = await supabaseAdmin
-            .from('eventos')
-            .select('id, nombre, cola_estadisticas_pendiente, cronograma_mc')
-            .eq('id', idEvento)
-            .single();
-        if (errEvento) throw errEvento;
-
-        const colaPendiente = evento.cola_estadisticas_pendiente || [];
-        const evCatIdsEnCola = new Set(colaPendiente.map(c => c.evento_cat_id));
-        const puedeGestionarCola = tienePermiso(res.locals.user?.role, 'computo', 'editar');
-
-        const { data: eventosCategorias, error: errCats } = await supabaseAdmin
-            .from('eventos_categorias')
-            .select('id, orden_secuencia_categoria, categorias(nombre)')
-            .eq('evento_id', idEvento)
-            .order('orden_secuencia_categoria', { ascending: true });
-        if (errCats) throw errCats;
-
-        const { data: sillasJueces } = await supabaseAdmin
-            .from('panel_sillas_jueces')
-            .select('numero_silla, profiles(id, nombre), paneles_jueces!inner(id_evento)')
-            .eq('paneles_jueces.id_evento', idEvento)
-            .order('numero_silla', { ascending: true });
-        // Una columna por juez aunque esté en varios paneles: repetirlo sumaría su voto dos veces.
-        const jueces = [...new Map((sillasJueces || []).map(s => [s.profiles?.id, { id: s.profiles?.id, nombre: s.profiles?.nombre || '—' }])).values()];
-
-        const evCatIds = (eventosCategorias || []).map(c => c.id);
-
-        const todosCompetidores = evCatIds.length
-            ? await leerTodo(() => supabaseAdmin
-                .from('competidores')
-                .select('id, evento_cat_id, atleta_id, numero_atleta, posicion_final, atletas(nombre)')
-                .in('evento_cat_id', evCatIds))
-            : [];
-
-        const todosVotos = evCatIds.length
-            ? await leerTodo(() => supabaseAdmin
-                .from('votaciones_jueces')
-                .select('id, evento_cat_id, juez_id, atleta_id, posicion_asignada, fase_competencia')
-                .in('evento_cat_id', evCatIds))
-            : [];
-
-        const competidoresPorCat = {};
-        todosCompetidores.forEach(c => {
-            (competidoresPorCat[c.evento_cat_id] = competidoresPorCat[c.evento_cat_id] || []).push(c);
-        });
-        const votosPorCat = {};
-        todosVotos.forEach(v => {
-            (votosPorCat[v.evento_cat_id] = votosPorCat[v.evento_cat_id] || []).push(v);
-        });
-
-        const categorias = ordenarPorSalida(conNombre(eventosCategorias || []), evento.cronograma_mc).map(ec => {
-            const competidores = unirPorDorsal((competidoresPorCat[ec.id] || [])
-                .sort((a, b) => (a.numero_atleta || 0) - (b.numero_atleta || 0)));
-            const votos = votosPorCat[ec.id] || [];
-            const fasesPresentes = FASES_ORDEN.filter(f => votos.some(v => v.fase_competencia === f));
-
-            let fases;
-            if (fasesPresentes.length === 0 && competidores.length > 0) {
-                // Aún no se ha votado nada en esta categoría — igual se muestra la
-                // tabla de la fase que le corresponde (misma auto-detección que el
-                // resto del sistema) con los atletas ya inscritos; lo único que
-                // falta son los votos/total/lugar, que quedan en blanco.
-                const faseEsperada = votingService.resolverFaseAutomatica(competidores.length);
-                fases = [{
-                    fase: faseEsperada,
-                    faseLabel: FASES_LABEL[faseEsperada] || faseEsperada,
-                    conVotos: false,
-                    filas: competidores.map(c => ({
-                        atleta_id: c.atleta_id,
-                        atleta: c.atletas?.nombre || '—',
-                        dorsal: c.numero_atleta,
-                        votosJuez: jueces.map(() => ({ valor: undefined, descartado: false })),
-                        total: null,
-                        lugarSugerido: null,
-                        empateDetectado: false
-                    }))
-                }];
-            } else {
-                // El recorte de extremos y el desempate ya NO se calculan aquí —
-                // el estadístico los controla a mano en el cliente (botón de
-                // recorte manual + panel de desempate separado, ver mesa_estadisticas.ejs).
-                // El servidor solo entrega los votos crudos, alineados con `jueces`.
-                fases = fasesPresentes.map(fase => {
-                    const votosFase = votos.filter(v => v.fase_competencia === fase);
-
-                    const votosPorAtletaJuez = {};
-                    votosFase.forEach(v => {
-                        (votosPorAtletaJuez[v.atleta_id] = votosPorAtletaJuez[v.atleta_id] || {})[v.juez_id] = v.posicion_asignada;
-                    });
-
-                    const filas = competidores
-                        .filter(c => votosPorAtletaJuez[c.atleta_id])
-                        .map(c => ({
-                            atleta_id: c.atleta_id,
-                            atleta: c.atletas?.nombre || '—',
-                            dorsal: c.numero_atleta,
-                            votos: jueces.map(j => {
-                                const val = votosPorAtletaJuez[c.atleta_id]?.[j.id];
-                                return (val === undefined) ? null : val;
-                            })
-                        }));
-
-                    return { fase, faseLabel: FASES_LABEL[fase] || fase, conVotos: true, filas, desempates: _desempatesVotados(fase, competidores, votos) };
-                });
-            }
-
-            return {
-                id: ec.id,
-                nombre: ec.categorias?.nombre || 'Sin nombre',
-                fases,
-                tieneAtletas: competidores.length > 0,
-                enCola: evCatIdsEnCola.has(ec.id)
-            };
-        });
-
-        res.render('estadisticas/mesa_estadisticas', {
-            evento, categorias, jueces,
-            puedeGestionarCola,
-            colaPendienteCount: colaPendiente.length
-        });
-    } catch (error) {
-        res.status(500).send('Error cargando Mesa de Estadísticas: ' + error.message);
-    }
-};
-
-// Desempates que los jueces ya votaron en una ronda, para cotejarlos en la auditoría.
-function _desempatesVotados(fase, competidores, votos) {
-    const dorsalDe = new Map(competidores.flatMap(c => c.miembros.map(m => [m.atleta_id, c.numero_atleta])));
-    const porCodigo = {};
-    votos.forEach(v => {
-        if (leerDesempate(v.fase_competencia)?.fase !== fase || !dorsalDe.has(v.atleta_id)) return;
-        // En parejas los dos reciben el mismo voto: cuenta una vez por juez y dorsal.
-        (porCodigo[v.fase_competencia] ||= new Map()).set(`${v.juez_id}:${dorsalDe.get(v.atleta_id)}`, { dorsal: dorsalDe.get(v.atleta_id), posicion: v.posicion_asignada });
-    });
-    return Object.entries(porCodigo).map(([codigo, mapa]) => {
-        const lista = [...mapa.values()];
-        const { orden, sigueEmpatado } = resolverDesempate(lista);
-        return { lugar: leerDesempate(codigo).lugar, orden, sigueEmpatado, boletas: new Set([...mapa.keys()].map(k => k.split(':')[0])).size };
-    });
-}
-
-// Lógica para determinar el orden de premiación (Inversa para MC)
 function prepararPremiacion(resultados) {
     // 1. Orden ascendente por dorsal para el "Line-up" inicial
     const lineup = [...resultados].sort((a, b) => (a.dorsal || 0) - (b.dorsal || 0));
@@ -524,6 +402,7 @@ const verPresidenteMesa = async (req, res) => {
             requiereTop5,
             limiteClasificacion,
             totalJueces: jueces.length,
+            puedeMesa: tienePermiso(res.locals.user?.role, 'computo', 'editar'),
             top5,
             empateEnCorte,
             sugeridos
@@ -708,6 +587,30 @@ const soloEstadisticaOPresidente = async (req, res, next) => {
     } catch (error) {
         console.error('Error comprobando acceso al Top 5:', error.message);
         res.status(500).json({ estado: false, mensaje: 'No se pudo comprobar el acceso.' });
+    }
+};
+
+// Con la competencia cerrada la mesa es de solo consulta: ningún voto ni resultado cambia.
+const conCompetenciaAbierta = async (req, res, next) => {
+    const idEvento = req.body.idEvento || req.body.eventoId;
+    try {
+        let estado = null;
+        if (idEvento) {
+            const { data, error } = await supabaseAdmin.from('eventos').select('estado').eq('id', idEvento).maybeSingle();
+            if (error) throw error;
+            estado = data?.estado;
+        } else if (req.body.eventoCatId) {
+            const { data, error } = await supabaseAdmin.from('eventos_categorias').select('eventos(estado)').eq('id', req.body.eventoCatId).maybeSingle();
+            if (error) throw error;
+            estado = data?.eventos?.estado;
+        }
+        if (COMPETENCIA_CERRADA.includes(estado)) {
+            return res.status(409).json({ estado: false, ok: false, mensaje: 'La competencia está cerrada: la mesa es de solo lectura.' });
+        }
+        next();
+    } catch (error) {
+        console.error('Error comprobando si la competencia sigue abierta:', error.message);
+        res.status(500).json({ estado: false, ok: false, mensaje: 'No se pudo comprobar el estado de la competencia.' });
     }
 };
 
@@ -967,14 +870,16 @@ const verCertificadoPreview = async (req, res) => {
  * Busca la categoría actualmente activa en el evento y redirige a la mesa de cómputo.
  * Esto permite al estadístico tener una "pantalla única" desde el Centro de Mando.
  */
+// Entrada única a la mesa: la categoría en tarima y, si no hay ninguna, la primera con algo que ver.
 const verMesaComputoActual = async (req, res) => {
     const { id: eventoId } = req.params;
     try {
-        const catId = await categoriaActualDelEvento(eventoId);
+        let catId = await categoriaActualDelEvento(eventoId);
         if (!catId) {
-            return res.status(404).send("No hay ninguna categoría activa en tarima actualmente. Por favor, abra una categoría en el panel de Preparación.");
+            const { evento, categorias, competidores, votos } = await datosDeMesa(eventoId);
+            catId = categoriasDeMesa({ categorias, competidores, votos, cronograma: evento.cronograma_mc })[0]?.id;
         }
-
+        if (!catId) return res.status(404).send('Este evento todavía no tiene categorías con atletas pesados.');
         res.redirect(`/eventos/${eventoId}/computo/${catId}`);
     } catch (error) {
         console.error("Error al localizar mesa actual:", error.message);
@@ -1002,7 +907,6 @@ module.exports = {
     verCalculosEvento,
     calcularPosiciones,
     verMesaComputo,
-    verMesaEstadisticas,
     guardarVoto,
     oficializarCategoria,
     prepararPremiacion,
@@ -1013,6 +917,7 @@ module.exports = {
     marcarFinalistas,
     llamarTop5,
     soloEstadisticaOPresidente,
+    conCompetenciaAbierta,
     obtenerTop5,
     enviarResultadosMC,
     enviarClasificadosMC,

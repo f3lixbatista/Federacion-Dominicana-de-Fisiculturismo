@@ -73,6 +73,12 @@
             .tabla-atletas th, .tabla-atletas td { padding: 4px 3px; }
         }
 
+        /* ── Firmas ── */
+        .firmas { display: flex; gap: 30px; text-align: center; margin-top: 56px; break-inside: avoid; page-break-inside: avoid; }
+        .firmas div { flex: 1; border-top: 1px solid #111; padding-top: 5px; }
+        .firmas b { display: block; font-size: 10pt; }
+        .firmas small { font-size: 8.5pt; color: #555; }
+
         /* ── Pie ── */
         .pie { text-align: center; font-size: 8pt; color: #888; margin-top: 18px; border-top: 1px solid #ddd; padding-top: 6px; }
     </style>
@@ -205,6 +211,14 @@
             </table>
         </div>
         <% }) %>
+    <% } %>
+
+    <% if (tipo === 'completo') { %>
+        <div class="firmas">
+            <div><b><%= locals.federacion?.presidente || 'Presidencia' %></b><small>Presidente FDFF</small></div>
+            <div><b>Comisión de Jueces</b><small>Juez Principal</small></div>
+            <div><b>Mesa Técnica</b><small>Estadístico Oficial</small></div>
+        </div>
     <% } %>
 
     <div class="pie">

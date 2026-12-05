@@ -9,14 +9,17 @@ const PUNTOS_POR_DISTANCIA = [10, 6, 3];
 const CUPO = { eliminatoria: 15, semifinal: 6 };
 const FASES = ['eliminatoria', 'semifinal', 'final_r1', 'final_r2'];
 const ETIQUETA = { eliminatoria: 'Eliminatoria', semifinal: 'Semifinal', final_r1: 'Final', final_r2: 'Final · Round 2', absoluto: 'Absoluto' };
-const BLOQUES = ['Physique', 'Muscular', 'Wellness', 'Bikini', 'Culturismo'];
+const BLOQUES = ['Physique', 'Muscular', 'Wellness', 'Bikini', 'Culturismo', 'Mixed Pairs'];
 
-// El orden importa: «Muscular Men's Physique» y «Men's Classic Physique» también dicen Physique.
+// El orden importa: «Muscular Men's Physique» y «Men's Classic Physique» también dicen Physique,
+// y «Women's Fit Model» contiene «men's Fit Model» si no se exige el inicio de palabra.
 function bloqueDe(disciplina) {
     const d = String(disciplina || '');
     if (/muscular/i.test(d)) return 'Muscular';
+    if (/pairs|parejas/i.test(d)) return 'Mixed Pairs';
+    if (/\bmen['’]?s fit ?model/i.test(d)) return 'Physique';
     if (/wellness/i.test(d)) return 'Wellness';
-    if (/bikini|fit ?model|fit pairs/i.test(d)) return 'Bikini';
+    if (/bikini|fit ?model/i.test(d)) return 'Bikini';
     if (/classic|bodybuilding|fisicultur|culturis/i.test(d)) return 'Culturismo';
     if (/physique/i.test(d)) return 'Physique';
     return 'Otras';

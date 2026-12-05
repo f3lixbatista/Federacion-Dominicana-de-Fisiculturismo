@@ -3,6 +3,7 @@ const PAISES = {
     DO: {
         zonaHoraria: 'America/Santo_Domingo',
         edadMayoria: 18,
+        presidente: 'Tony Peña R.',
         // En RD la temporada la abre un Mr. Región y la cierra el siguiente; en otros países es año calendario.
         vigenciaMembresia: 'Hasta el próximo Mr. Región',
         // Borrador pendiente de revisión por abogado.

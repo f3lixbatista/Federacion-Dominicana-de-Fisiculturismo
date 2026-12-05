@@ -1,4 +1,4 @@
-<%# Parámetros: desempates (estadoDesempates + boletaId), jueces (panel), idEvento, mesa (identifica la mesa al pedir o cancelar), fase, panelId %>
+<%# Parámetros: desempates (estadoDesempates + boletaId), jueces (panel), idEvento, mesa (identifica la mesa al pedir o cancelar), fase, panelId, soloLectura (opcional) %>
 <div id="panelEmpates"></div>
 
 <% desempates.forEach(d => { %>
@@ -36,7 +36,7 @@
                                 <td class="text-start"><%= a.nombre %></td>
                                 <% d.esperados.forEach(id => { %>
                                     <td class="p-1">
-                                        <input type="number" min="1" max="<%= d.atletas.length %>" inputmode="numeric"
+                                        <input type="number" min="1" max="<%= d.atletas.length %>" inputmode="numeric" <%= locals.soloLectura ? 'disabled' : '' %>
                                                class="form-control text-center fw-bold input-desempate" style="min-width:60px;"
                                                value="<%= d.porJuez[id] && d.porJuez[id][a.dorsal] ? d.porJuez[id][a.dorsal] : '' %>"
                                                data-juez="<%= id %>" data-atleta="<%= a.atletaId %>" data-cat="<%= a.eventoCatId %>" data-fase="<%= d.codigo %>">
@@ -53,10 +53,12 @@
                 <a class="btn btn-outline-dark btn-sm fw-bold" target="_blank" href="/estadisticas/<%= idEvento %>/boletas-cortar?desempate=<%= encodeURIComponent(d.boletaId) %>">
                     <i class="fas fa-print me-1"></i>Boletas de papel
                 </a>
-                <% if (d.sigueEmpatado) { %>
+                <% if (d.sigueEmpatado && !locals.soloLectura) { %>
                     <button type="button" class="btn btn-dark btn-sm fw-bold" onclick="pedirDesempate({ lugar: <%= d.lugar %>, dorsales: [<%= d.dorsales.join(',') %>] })">Pedir otra vez</button>
                 <% } %>
-                <button type="button" class="btn btn-outline-danger btn-sm fw-bold" onclick="cancelarDesempate('<%= d.codigo %>')">Cancelar desempate</button>
+                <% if (!locals.soloLectura) { %>
+                    <button type="button" class="btn btn-outline-danger btn-sm fw-bold" onclick="cancelarDesempate('<%= d.codigo %>')">Cancelar desempate</button>
+                <% } %>
             </div>
         </div>
     </div>

@@ -1,5 +1,5 @@
 const { supabaseAdmin } = require('../config/supabase');
-const { panelesDelEvento, elegirPanel, votosFueraDelPanel } = require('../services/panelesService');
+const { panelesDelEvento, elegirPanel, votosFueraDelPanel, soloJuzga } = require('../services/panelesService');
 const { normalizarNombre } = require('../services/textoService');
 const { claveGrupo, agruparAbsolutos, gruposDelEvento: _gruposDelEvento, grupoAbsoluto: _grupo } = require('../services/absolutosService');
 const { estadoDesempates, bloqueoPorDesempate, limpiarDesempates } = require('../services/desempateService');
@@ -37,6 +37,9 @@ const verMesaComputoAbsoluto = async (req, res) => {
                 .eq('id_evento', evento)
                 .in('evento_cat_id', grupo.catIds))
         ]);
+        if (soloJuzga(res.locals.user, paneles)) {
+            return res.status(403).render('404', { titulo: 'Acceso Denegado', descripcion: 'Quien juzga no ve los votos de los demás jueces.' });
+        }
         const votos = todos.filter(v => v.fase_competencia === FASE_VOTO);
         const panel = elegirPanel(paneles, { pedido: req.query.panel, votos });
         const desempates = estadoDesempates({ fase: FASE_VOTO, filas: grupo.campeones, votos: todos, jueces: panel?.jueces })

@@ -1,22 +1,23 @@
-// Muestra al juez las calificaciones que envía el estadístico; «Visto» las da por leídas en este equipo.
+// Muestra al juez las calificaciones que envía el estadístico; «Visto» queda guardado en su cuenta.
 (() => {
     const raiz = document.getElementById('misCalificaciones');
     if (!raiz) return;
 
     const CLAVE = 'calificaciones:' + raiz.dataset.evento + ':' + raiz.dataset.juez;
     const boton = raiz.querySelector('button');
-    let memoria = { vistas: [], resumen: 0 };
+    let vistas = [];
     let datos = null;
     let capa = null;
 
     try {
-        memoria = JSON.parse(localStorage.getItem(CLAVE)) || memoria;
+        const recordadas = JSON.parse(localStorage.getItem(CLAVE));
+        if (Array.isArray(recordadas)) vistas = recordadas;
     } catch (e) {
         console.warn('Sin memoria local para las calificaciones:', e);
     }
     const guardar = () => {
         try {
-            localStorage.setItem(CLAVE, JSON.stringify(memoria));
+            localStorage.setItem(CLAVE, JSON.stringify(vistas));
         } catch (e) {
             console.warn('No se pudo recordar la calificación vista:', e);
         }
@@ -120,20 +121,40 @@
         mostrar(titulo, contenidoResumen(() => abrirResumen(titulo, textoBoton, alCerrar)), textoBoton, alCerrar);
     }
 
+    const claveResumen = () => 'resumen:' + datos.categorias.length;
+
     const marcarVistas = (claves) => {
-        memoria.vistas = [...new Set([...memoria.vistas, ...claves])];
+        vistas = [...new Set([...vistas, ...claves])];
         guardar();
+        subir();
     };
+
+    // También sube lo que quedó solo en este equipo porque falló la red.
+    async function subir() {
+        if (!datos?.vistas) return;
+        const vigentes = [claveResumen(), ...datos.categorias.map(c => c.clave)];
+        const faltan = vistas.filter(v => vigentes.includes(v) && !datos.vistas.includes(v));
+        if (!faltan.length) return;
+        try {
+            const resp = await fetch(location.pathname + '/calificaciones/visto', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ claves: faltan })
+            });
+            if (resp.ok && !resp.redirected) datos.vistas.push(...faltan);
+        } catch (e) {
+            console.error('No se pudo guardar el visto:', e);
+        }
+    }
 
     function entregar() {
         if (capa || !datos) return;
-        const nuevas = datos.categorias.filter(c => !memoria.vistas.includes(c.clave));
+        const nuevas = datos.categorias.filter(c => !vistas.includes(c.clave));
         // Con el evento terminado y varias sin ver, van todas juntas en el resumen.
-        const resumenFinal = datos.completo && (nuevas.length > 1 || (!nuevas.length && memoria.resumen !== datos.categorias.length));
+        const resumenFinal = datos.completo && (nuevas.length > 1 || (!nuevas.length && !vistas.includes(claveResumen())));
         if (resumenFinal) {
             return abrirResumen('Terminó el evento: tus calificaciones', 'VISTO', () => {
-                memoria.resumen = datos.categorias.length;
-                marcarVistas(datos.categorias.map(c => c.clave));
+                marcarVistas([claveResumen(), ...datos.categorias.map(c => c.clave)]);
                 cerrar();
             });
         }
@@ -151,6 +172,9 @@
             const resp = await fetch(location.pathname + '/calificaciones');
             if (!resp.ok || resp.redirected) return;
             datos = await resp.json();
+            vistas = [...new Set([...vistas, ...(datos.vistas || [])])];
+            guardar();
+            subir();
             boton.style.display = datos.categorias.length ? 'block' : 'none';
             boton.textContent = 'Mis calificaciones (' + datos.categorias.length + ')';
             entregar();

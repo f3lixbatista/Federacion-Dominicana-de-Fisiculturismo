@@ -103,9 +103,10 @@ routerEventos.get('/:id/votacion', entrarYVolver, checkRole(['admin', 'juez']), 
 routerEventos.post('/:id/votacion', checkRole(['admin', 'juez']), boletaController.enviarBoleta);
 routerEventos.get('/:id/votacion/avisos', checkRole(['admin', 'juez']), boletaController.verAvisos);
 routerEventos.get('/:id/votacion/calificaciones', checkRole(['admin', 'juez']), calificacionJuecesController.misCalificaciones);
+routerEventos.post('/:id/votacion/calificaciones/visto', checkRole(['admin', 'juez']), calificacionJuecesController.marcarVistas);
 
 // REPORTE OFICIAL
-routerEventos.get('/:id/reporte-oficial', checkPermiso('reportes', 'ver'), eventosController.verReporteOficial);
+routerEventos.get('/:id/reporte-oficial', (req, res) => res.redirect(`/eventos/${encodeURIComponent(req.params.id)}/resultados`));
 
 // DIPLOMA DIGITAL (público por atleta)
 routerEventos.get('/atleta/:idAtleta/evento/:idEvento/diploma', eventosController.verDiplomaAtleta);

@@ -1,6 +1,7 @@
 // Los paneles repiten jueces (en la misma silla o en otra) y a veces solo cambia uno, así que cada
 // mesa trabaja con UN panel: mostrar todos juntos duplica columnas y un voto puede contar dos veces.
 const { supabaseAdmin } = require('../config/supabase');
+const { tienePermiso } = require('./permisosService');
 
 async function panelesDelEvento(idEvento) {
     const { data, error } = await supabaseAdmin
@@ -42,4 +43,8 @@ const votosFueraDelPanel = (panel, votos) => {
     return new Set(votos.map(v => v.juez_id).filter(id => !sillas.has(id))).size;
 };
 
-module.exports = { panelesDelEvento, elegirPanel, votosFueraDelPanel };
+// Quien juzga no ve los votos de los demás. Quien opera la mesa (computo:editar) los necesita, aunque también juzgue.
+const soloJuzga = (user, paneles) => !tienePermiso(user?.role, 'computo', 'editar')
+    && (user?.role === 'juez' || !!user?.funciones?.includes('juez') || paneles.some(p => p.jueces.some(j => j.id === user?.id)));
+
+module.exports = { panelesDelEvento, elegirPanel, votosFueraDelPanel, soloJuzga };

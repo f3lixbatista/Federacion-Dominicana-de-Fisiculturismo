@@ -526,62 +526,6 @@ const verBoletaJuez = async (req, res) => {
     }
 };
 
-const verReporteOficial = async (req, res) => {
-    const { id: eventoId } = req.params;
-    try {
-        const { data: evento } = await supabaseAdmin.from('eventos').select('*').eq('id', eventoId).single();
-        const { data: relaciones } = await supabaseAdmin
-            .from('eventos_categorias')
-            .select(`
-                id,
-                categorias ( nombre, modalidad ),
-                competidores ( id, atleta_id, numero_atleta, posicion_final, atletas ( nombre, provincia, gimnasio ) )
-            `)
-            .eq('evento_id', eventoId)
-            .neq('estatus_logistica', 'cerrada')
-            .order('orden_secuencia_categoria', { ascending: true });
-
-        const sinFinal = evento.estado === 'finalizado'
-            ? await lugaresSinFinal(eventoId, (relaciones || []).flatMap(rel => (rel.competidores || []).map(c => ({ ...c, evento_cat_id: rel.id }))))
-            : new Map();
-
-        const reporteData = (relaciones || []).map(rel => {
-            let atletas = (rel.competidores || []).map(c => ({ ...c, posicion_final: c.posicion_final || sinFinal.get(claveLugar(rel.id, c.numero_atleta)) || null }));
-            atletas.sort((a, b) => (evento.estado === 'finalizado') 
-                ? (a.posicion_final || 99) - (b.posicion_final || 99) 
-                : (a.numero_atleta || 0) - (b.numero_atleta || 0));
-
-            return { nombreCat: rel.categorias?.nombre, modalidad: rel.categorias?.modalidad, atletas };
-        });
-
-        // Cálculo de Ranking de Equipos (Teams)
-        const { data: participaciones } = await supabaseAdmin
-            .from('competidores')
-            .select('posicion_final, es_ganador_absoluto, atletas(preparadores(nombre_completo))')
-            .eq('id_evento', eventoId)
-            .not('posicion_final', 'is', null);
-
-        const puntosMap = { 1: 7, 2: 5, 3: 4, 4: 3, 5: 2, 6: 1 };
-        const teamsRankingRaw = {};
-
-        (participaciones || []).forEach(p => {
-            const teamName = p.atletas?.preparadores?.nombre_completo || 'Independientes';
-            if (!teamsRankingRaw[teamName]) teamsRankingRaw[teamName] = 0;
-            
-            if (puntosMap[p.posicion_final]) teamsRankingRaw[teamName] += puntosMap[p.posicion_final];
-            if (p.es_ganador_absoluto) teamsRankingRaw[teamName] += 11;
-        });
-
-        const rankingTeams = Object.entries(teamsRankingRaw)
-            .map(([nombre, puntos]) => ({ nombre, puntos }))
-            .sort((a, b) => b.puntos - a.puntos);
-
-        res.render('eventos/reporte_oficial', { evento, reporteData, rankingTeams });
-    } catch (error) {
-        res.redirect('/eventos');
-    }
-};
-
 const verDashboardEvento = async (req, res) => {
     const { id } = req.params;
     try {
@@ -952,7 +896,7 @@ async function _datosResultadosPublicos(id, marca) {
             ganador: g.campeones.find(c => c.esGanador)?.nombre || null
         }));
 
-    // Lógica de Ranking de Equipos (basada en verReporteOficial)
+    // Ranking de equipos
     const { data: participaciones } = await supabaseAdmin
         .from('competidores')
         .select('evento_cat_id, posicion_final, es_ganador_absoluto, atletas(preparadores(nombre_completo))')
@@ -1645,7 +1589,6 @@ module.exports = {
     inyectarJuecesMC,
     avanzarColaResultadosMC,
     verBoletaJuez,
-    verReporteOficial,
     verDashboardEvento,
     verDiplomaAtleta,
     verBackstage,

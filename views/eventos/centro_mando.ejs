@@ -155,20 +155,14 @@ const _btnOffStyle = 'opacity:.4;pointer-events:none;';
                         <a href="/fotografia/upload?evento=<%= evento.id %>" class="btn btn-outline-dark text-start">
                             <i class="fas fa-camera me-2"></i> Subir Fotos (Social/Muro)
                         </a>
-                        <a href="/eventos/<%= evento.id %>/mesa-tecnica-actual" class="btn btn-danger fw-bold text-start" style="<%= _cerradoCM ? _btnOffStyle : '' %>">
-                            <i class="fas fa-gavel me-2"></i> MESA TÉCNICA (EN VIVO)
+                        <a href="/eventos/<%= evento.id %>/mesa-tecnica-actual" class="btn btn-danger fw-bold text-start" title="Cómputo y auditoría de la votación">
+                            <i class="fas fa-gavel me-2"></i> <%= _sinShow ? 'MESA TÉCNICA (SOLO LECTURA)' : 'MESA TÉCNICA (EN VIVO)' %>
                         </a>
                         <a href="/eventos/<%= evento.id %>/presidente-mesa-actual" class="btn btn-outline-danger text-start" style="<%= _sinShow ? _btnOffStyle : '' %>" title="Comparación Top 5 y llamado a escena">
                             <i class="fas fa-user-tie me-2"></i> Presidente de Mesa
                         </a>
-                        <a href="/eventos/<%= evento.id %>/reporte-oficial" class="btn btn-outline-dark text-start">
-                            <i class="fas fa-file-invoice me-2"></i> Reporte Oficial de Resultados
-                        </a>
                         <a href="/eventos/<%= evento.id %>/resultados" class="btn btn-success fw-bold text-start" target="_blank">
                             <i class="fas fa-file-alt me-2"></i> Resultado Completo (con Absolutos)
-                        </a>
-                        <a href="/estadisticas/<%= evento.id %>/mesa-estadisticas" class="btn btn-outline-dark text-start" title="Auditoría de votación por categoría y etapa — protestas, calidad de jueces">
-                            <i class="fas fa-table me-2"></i> Mesa de Estadísticas
                         </a>
                         <% if (['admin', 'ejecutivo', 'estadistico'].includes(locals.user?.role)) { %>
                         <a href="/estadisticas/<%= evento.id %>/calificacion-jueces" class="btn btn-outline-dark text-start">

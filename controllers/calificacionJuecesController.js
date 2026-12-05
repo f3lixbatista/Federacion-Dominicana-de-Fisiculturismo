@@ -9,6 +9,7 @@ const { armarBoletas } = require('./boletaController');
 const SEGUNDOS_EN_MEMORIA = 10;
 const claveCache = (idEvento) => 'calificacion:' + idEvento;
 const COLUMNA_INEXISTENTE = '42703';
+const TABLA_INEXISTENTE = ['42P01', 'PGRST205'];
 
 // { clave de la mesa: fecha de envío }; null mientras no se haya corrido la migración 015.
 async function _enviadas(idEvento) {
@@ -66,6 +67,16 @@ function _corte(categorias, nombres) {
     const bloques = BLOQUES.concat(categorias.some(m => m.bloque === 'Otras') ? ['Otras'] : []);
     return { categorias, jueces, totalRondas, bloques };
 }
+
+// Lo que el juez ya marcó con «Visto»; null mientras no se haya corrido la migración 016.
+async function _vistas(idEvento, juez) {
+    const { data, error } = await supabaseAdmin.from('calificaciones_vistas').select('clave').eq('evento_id', idEvento).eq('juez_id', juez);
+    if (TABLA_INEXISTENTE.includes(error?.code)) return null;
+    if (error) throw error;
+    return data.map(v => v.clave);
+}
+
+const entregadas = (mesas, enviadas, juez) => mesas.filter(m => m.oficializada && enviadas?.[m.clave] && m.porJuez.has(juez));
 
 const puedeEnviar = (user) => ['admin', 'estadistico'].includes(user?.role);
 const porEnviar = (mesas, enviadas) => mesas.filter(m => m.oficializada && m.porJuez.size && !enviadas?.[m.clave]);
@@ -125,7 +136,8 @@ const misCalificaciones = async (req, res) => {
     try {
         const juez = res.locals.user.id;
         const { mesas, enviadas } = await _calcular(req.params.id);
-        const mias = mesas.filter(m => m.oficializada && enviadas?.[m.clave] && m.porJuez.has(juez));
+        const mias = entregadas(mesas, enviadas, juez);
+        const vistas = await _vistas(req.params.id, juez);
         const corte = (titulo, lista) => {
             const resumen = resumenDeJuez(lista, juez);
             return {
@@ -137,6 +149,7 @@ const misCalificaciones = async (req, res) => {
         };
 
         res.json({
+            vistas,
             completo: mias.length > 0 && mesas.every(m => enviadas[m.clave] || (m.oficializada && !m.porJuez.size)),
             cortes: [corte('Todas las categorías', mias), corte(`Categorías de ${MIN_ATLETAS} o más atletas`, mias.filter(m => m.grande))]
                 .filter(c => c.claves.length),
@@ -172,4 +185,24 @@ const misCalificaciones = async (req, res) => {
     }
 };
 
-module.exports = { verCalificacionJueces, enviarCalificaciones, misCalificaciones };
+// El «Visto» queda en la cuenta del juez, no solo en el equipo donde lo pulsó.
+const marcarVistas = async (req, res) => {
+    try {
+        const juez = res.locals.user.id;
+        const { mesas, enviadas } = await _calcular(req.params.id);
+        const recibidas = new Set(entregadas(mesas, enviadas, juez).map(m => m.clave));
+        const claves = [...new Set([].concat(req.body.claves || []))].filter(c => recibidas.has(c) || /^resumen:\d{1,3}$/.test(c));
+        if (!claves.length) return res.status(400).json({ estado: false });
+
+        const { error } = await supabaseAdmin.from('calificaciones_vistas')
+            .upsert(claves.map(clave => ({ evento_id: req.params.id, juez_id: juez, clave })), { onConflict: 'evento_id,juez_id,clave', ignoreDuplicates: true });
+        if (TABLA_INEXISTENTE.includes(error?.code)) return res.status(409).json({ estado: false });
+        if (error) throw error;
+        res.json({ estado: true });
+    } catch (error) {
+        console.error('Error guardando el visto del juez:', error.message);
+        res.status(500).json({ estado: false });
+    }
+};
+
+module.exports = { verCalificacionJueces, enviarCalificaciones, misCalificaciones, marcarVistas };

@@ -1,177 +1,293 @@
-<%- include("../template/cabecera", {tituloWeb: "Mesa de Cómputo Estadístico"}) %>
+<%- include("../template/cabecera", {tituloWeb: "Mesa Técnica"}) %>
 
-<div class="container-fluid my-5 px-4">
-    <div class="d-flex justify-content-between align-items-center mb-4">
+<style>
+    #listaCategorias { max-height: 85vh; overflow-y: auto; }
+    #listaCategorias .list-group-item { font-size: .82rem; padding: .5rem .6rem; }
+    .voto-descartado { color: #adb5bd; text-decoration: line-through; }
+    .tabla-ronda { font-size: .88rem; }
+</style>
+
+<%
+    const clasifica = faseTrabajo === 'semifinal' || faseTrabajo === 'eliminatoria';
+    const esFinal = faseTrabajo.startsWith('final');
+    const hayOficial = esFinal && atletas.some(a => a.oficial);
+    const soloUno = atletas.length === 1;
+    const categoriaActual = categorias.find(c => c.id === catRelId);
+    const consultaPanel = panelActivo ? '?prefer=' + panelActivo.numero : '';
+    const enJson = (valor) => JSON.stringify(valor).replace(/</g, '\\u003c');
+%>
+
+<div class="container-fluid my-4 px-3">
+    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
         <div>
-            <h1 class="fw-bold text-dark"><i class="fas fa-calculator text-success"></i> Panel de Cómputo Estadístico</h1>
-            <p class="text-muted mb-0">Monitoree las boletas, digite votos físicos y calcule los resultados oficiales.</p>
+            <h1 class="fw-bold text-dark mb-0"><i class="fas fa-calculator text-success"></i> Panel de Cómputo Estadístico</h1>
+            <p class="text-muted mb-0">Boletas, cálculo, resultados oficiales y revisión de todas las rondas.</p>
         </div>
         <input type="hidden" id="idEvento" value="<%= eventoId %>">
         <input type="hidden" id="idCatRel" value="<%= catRelId %>">
-        <% if (catRelId) { %>
+        <div class="d-flex flex-wrap gap-2">
+            <% if (['admin', 'ejecutivo', 'estadistico'].includes(locals.user?.role)) { %>
+                <a href="/estadisticas/<%= eventoId %>/calificacion-jueces" class="btn btn-outline-primary fw-bold"><i class="fas fa-user-check me-1"></i>Calificación de Jueces</a>
+            <% } %>
             <a class="btn btn-outline-dark fw-bold" target="_blank" href="/estadisticas/imprimir-certificados/<%= eventoId %>?categoria=<%= catRelId %>">
                 <i class="fas fa-certificate me-1"></i> Certificados de esta categoría
             </a>
-        <% } %>
+            <% if (!soloLectura) { %>
+                <button type="button" id="btnEnviarColaGlobal" class="btn btn-warning fw-bold" onclick="enviarColaGlobal()" <%= colaPendiente ? '' : 'disabled' %>>
+                    <i class="fas fa-paper-plane me-1"></i> ENVIAR COLA DE RESULTADOS
+                    <span class="badge bg-dark ms-1" id="badgeColaPendiente"><%= colaPendiente %></span>
+                </button>
+            <% } %>
+        </div>
     </div>
 
-    <!-- SELECTOR DE FASE DE COMPETENCIA Y PANEL DE JUECES -->
-    <div class="card p-3 mb-4 bg-light shadow-sm">
-        <div class="d-flex align-items-center gap-3 mb-3 flex-wrap">
-            <label class="fw-bold text-secondary mb-0" for="selectCategoria">CATEGORÍA:</label>
-            <select id="selectCategoria" class="form-select border-primary fw-bold" style="max-width: 480px;"
-                    onchange="window.location.href = '/estadisticas/mesa-computo/' + this.value + '?prefer=<%= panelActivo?.numero || '' %>'">
-                <% if (!categorias.some(c => c.id === catRelId)) { %>
-                    <option value="" selected disabled>Elige una categoría…</option>
-                <% } %>
+    <% if (soloLectura) { %>
+        <div class="alert alert-secondary fw-bold py-2">
+            <i class="fas fa-lock me-1"></i> <%= cerrado ? 'Competencia cerrada: solo lectura.' : 'Solo lectura: tu cuenta no modifica el cómputo.' %>
+        </div>
+    <% } %>
+
+    <div class="row g-3">
+        <!-- CATEGORÍAS DEL EVENTO, EN ORDEN DE SALIDA -->
+        <div class="col-lg-3 col-xl-2 d-none d-lg-block">
+            <div class="list-group shadow-sm" id="listaCategorias">
                 <% categorias.forEach(c => { %>
-                    <option value="<%= c.id %>" <%= c.id === catRelId ? 'selected' : '' %>><%= c.nombre %></option>
-                <% }) %>
-            </select>
-        </div>
-        <div class="d-flex align-items-center gap-3 mb-3 flex-wrap">
-            <label class="fw-bold text-secondary mb-0">FASE DE EVALUACIÓN:</label>
-            <select id="selectFase" class="form-select border-success fw-bold" style="width: 260px;" onchange="recargarMesaComputo()">
-                <option value="eliminatoria" <%= faseTrabajo === 'eliminatoria' ? 'selected' : '' %>>Eliminatoria (>15 atletas → Top 15)</option>
-                <option value="semifinal"    <%= faseTrabajo === 'semifinal'    ? 'selected' : '' %>>Semifinal (8-15 atletas → Top 6)</option>
-                <option value="final_r1"     <%= faseTrabajo === 'final_r1'     ? 'selected' : '' %>>Final — Ronda 1</option>
-                <option value="final_r2"     <%= faseTrabajo === 'final_r2'     ? 'selected' : '' %>>Final — Ronda 2 (acumulada)</option>
-                <option value="absoluto"     <%= faseTrabajo === 'absoluto'     ? 'selected' : '' %>>Absoluto (Overall)</option>
-            </select>
-            <span class="badge bg-success fs-6 px-3">
-                FASE DETECTADA: <%= (faseTrabajo || 'auto').toUpperCase().replace('_',' ') %>
-            </span>
-            <h4 class="mb-0 ms-auto fw-bold text-primary">Categoría: <%= categoriaNombre %></h4>
-        </div>
-        <div class="d-flex align-items-center gap-3 flex-wrap">
-            <label class="fw-bold text-secondary mb-0" for="selectPanelTrabajo">PANEL QUE JUZGA:</label>
-            <select id="selectPanelTrabajo" class="form-select border-warning fw-bold" style="width: 280px;" onchange="cambiarPanel()">
-                <% if (!paneles.length) { %><option value="" disabled selected>No hay paneles con jueces</option><% } %>
-                <% paneles.forEach(p => { %>
-                    <option value="<%= p.id %>" data-numero="<%= p.numero %>" <%= panelActivo && p.id === panelActivo.id ? 'selected' : '' %>>Panel N° <%= p.numero %> (<%= p.jueces.length %> jueces)</option>
-                <% }) %>
-            </select>
-            <button type="button" class="btn btn-primary fw-bold" onclick="cambiarPanel()"><i class="fas fa-sync me-1"></i>Traer boletas enviadas</button>
-        </div>
-        <% if (votosFuera) { %>
-            <div class="alert alert-warning fw-bold mb-0 mt-3">Hay votos guardados de <%= votosFuera %> juez<%= votosFuera === 1 ? '' : 'es' %> que no está<%= votosFuera === 1 ? '' : 'n' %> en este panel: no se muestran ni cuentan. Verifica que sea el panel correcto.</div>
-        <% } %>
-    </div>
-
-    <% const soloUno = atletas.length === 1; %>
-    <!-- TABLA MAESTRA ESTADÍSTICA (MATRIZ DE VOTOS) -->
-    <div class="card shadow-sm border-0 overflow-hidden mb-4" style="border-radius: 15px;<%= soloUno ? ' display:none;' : '' %>">
-        <div class="table-responsive">
-            <table class="table table-bordered table-hover align-middle text-center mb-0" id="tablaMatrizVotos">
-                <thead class="table-dark">
-                    <tr>
-                        <th style="width: 8%;">Dorsal</th>
-                        <th class="text-start ps-3" style="width: 25%;">Atleta</th>
-                        <!-- Columnas dinámicas para los Jueces (1 al 7 o más) -->
-                        <% jueces.forEach(juez => { %>
-                            <th>Silla <%= juez.silla %><br><span class="small opacity-50"><%= juez.nombre %></span></th>
-                        <% }) %>
-                        <% if (faseTrabajo === 'final_r2') { %>
-                            <th class="table-primary text-primary fw-bold">R1</th>
-                        <% } %>
-                        <th class="table-danger text-dark fw-bold">Subtotal</th>
-                        <th class="table-success text-dark fw-bold">Limpio</th>
-                        <th class="table-primary text-dark fw-bold">Lugar</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <% atletas.forEach(atleta => { %>
-                        <tr class="fila-atleta-voto" data-atleta-id="<%= atleta.id %>">
-                            <td class="fw-bold fs-4 text-primary bg-light bg-opacity-50"><%= atleta.dorsal %></td>
-                            <td class="text-start ps-3 fw-bold"><%= atleta.nombre %></td>
-                            
-                            <!-- Inputs de votación por juez (Web o Digitación Asistida) -->
-                            <% jueces.forEach(juez => { %>
-                                <td class="p-1">
-                                    <input type="number" 
-                                           class="form-control text-center fw-bold input-voto-juez"
-                                           data-juez-id="<%= juez.id %>"
-                                           data-atleta-id="<%= atleta.id %>"
-                                           value="<%= mapaVotos[atleta.id] && mapaVotos[atleta.id][juez.id] ? mapaVotos[atleta.id][juez.id] : '' %>"
-                                           min="1" max="<%= atletas.length %>" placeholder="-">
-                                </td>
-                            <% }) %>
-
-                            <!-- Columna R1 (solo en Ronda 2) -->
-                            <% if (faseTrabajo === 'final_r2') { %>
-                                <td class="fw-bold text-primary bg-primary bg-opacity-10 cell-r1"><%= atleta.puntos_r1 || 0 %></td>
-                            <% } %>
-                            <!-- Columnas calculadas dinámicamente -->
-                            <td class="fw-bold text-muted cell-subtotal">--</td>
-                            <td class="fw-bold text-danger fs-5 cell-limpio">--</td>
-                            <td class="fw-bold text-success fs-4 cell-posicion">--</td>
-                        </tr>
-                    <% }) %>
-                </tbody>
-            </table>
-        </div>
-    </div>
-
-    <% if (faseTrabajo === 'semifinal') { %>
-        <div class="card border-success shadow-sm mb-4">
-            <div class="card-body">
-                <h5 class="fw-bold mb-2">Finalistas</h5>
-                <% if (finalistas.length) { %>
-                    <p class="mb-2">Marcados: <b><%= finalistas.join(', ') %></b></p>
-                    <a class="btn btn-outline-dark btn-sm fw-bold mb-3" target="_blank"
-                       href="/estadisticas/<%= eventoId %>/boletas-cortar?final=<%= catRelId %>:final_r1&<%= finalistas.map(d => 'd=' + d).join('&') %>">
-                        <i class="fas fa-print me-1"></i>Imprimir boletas de la final
+                    <a class="list-group-item list-group-item-action <%= c.id === catRelId ? 'active fw-bold' : '' %>" href="/estadisticas/mesa-computo/<%= c.id %><%= consultaPanel %>">
+                        <%= c.nombre %>
+                        <span class="d-block">
+                            <% if (c.oficial) { %><span class="badge bg-success">✔ Oficial</span>
+                            <% } else if (c.conVotos) { %><span class="badge bg-secondary">Con votos</span><% } %>
+                            <% if (c.enCola) { %><span class="badge bg-warning text-dark">En cola</span><% } %>
+                        </span>
                     </a>
-                <% } %>
-                <p class="small text-muted mb-2">Al calcular los lugares se marcan solos los 6 primeros; ajusta si hace falta.</p>
-                <div class="d-flex flex-wrap gap-2 mb-3">
-                    <% atletas.forEach(a => { %>
-                        <label class="d-inline-flex align-items-center gap-2 border rounded px-3 py-2 fw-bold fs-5 mb-0">
-                            <input type="checkbox" class="chk-finalista" style="width:20px;height:20px;" value="<%= a.dorsal %>" <%= finalistas.includes(a.dorsal) ? 'checked' : '' %>><span><%= a.dorsal %></span>
-                        </label>
-                    <% }) %>
-                </div>
-                <button type="button" class="btn btn-success fw-bold" onclick="marcarFinalistas()">MARCAR FINALISTAS</button>
-                <a class="btn btn-outline-warning fw-bold text-dark" href="/estadisticas/presidente-mesa/<%= catRelId %>" target="_blank">Top 5 (Presidente de Mesa)</a>
+                <% }) %>
             </div>
         </div>
-    <% } %>
 
-    <% if (soloUno) { %>
-        <div class="alert alert-info d-flex flex-wrap justify-content-between align-items-center gap-2">
-            <span><b>Un solo competidor: <%= atletas[0].dorsal %> — <%= atletas[0].nombre %>.</b> No se vota.</span>
-            <button type="button" class="btn btn-dark fw-bold" onclick="declararUnico()">OFICIALIZAR COMO 1° LUGAR</button>
-        </div>
-    <% } %>
+        <div class="col-12 col-lg-9 col-xl-10" style="min-width: 0;">
+            <!-- SELECTOR DE FASE DE COMPETENCIA Y PANEL DE JUECES -->
+            <div class="card p-3 mb-3 bg-light shadow-sm">
+                <div class="d-lg-none mb-3">
+                    <label class="fw-bold text-secondary mb-1" for="selectCategoria">CATEGORÍA:</label>
+                    <select id="selectCategoria" class="form-select border-primary fw-bold"
+                            onchange="window.location.href = '/estadisticas/mesa-computo/' + this.value + '<%= consultaPanel %>'">
+                        <% if (!categoriaActual) { %><option value="" selected disabled>Elige una categoría…</option><% } %>
+                        <% categorias.forEach(c => { %>
+                            <option value="<%= c.id %>" <%= c.id === catRelId ? 'selected' : '' %>><%= c.oficial ? '✔ ' : '' %><%= c.nombre %></option>
+                        <% }) %>
+                    </select>
+                </div>
+                <h4 class="fw-bold text-primary mb-3"><%= categoriaNombre %></h4>
+                <div class="d-flex align-items-center gap-3 mb-3 flex-wrap">
+                    <label class="fw-bold text-secondary mb-0" for="selectFase">FASE DE EVALUACIÓN:</label>
+                    <select id="selectFase" class="form-select border-success fw-bold" style="width: 280px;" onchange="recargarMesaComputo()">
+                        <option value="eliminatoria" <%= faseTrabajo === 'eliminatoria' ? 'selected' : '' %>>Eliminatoria (>15 atletas → Top 15)</option>
+                        <option value="semifinal"    <%= faseTrabajo === 'semifinal'    ? 'selected' : '' %>>Semifinal (8-15 atletas → Top 6)</option>
+                        <option value="final_r1"     <%= faseTrabajo === 'final_r1'     ? 'selected' : '' %>>Final — Ronda 1</option>
+                        <option value="final_r2"     <%= faseTrabajo === 'final_r2'     ? 'selected' : '' %>>Final — Ronda 2 (acumulada)</option>
+                        <option value="absoluto"     <%= faseTrabajo === 'absoluto'     ? 'selected' : '' %>>Absoluto (Overall)</option>
+                    </select>
+                </div>
+                <div class="d-flex align-items-center gap-3 flex-wrap">
+                    <label class="fw-bold text-secondary mb-0" for="selectPanelTrabajo">PANEL QUE JUZGA:</label>
+                    <select id="selectPanelTrabajo" class="form-select border-warning fw-bold" style="width: 280px;" onchange="cambiarPanel()">
+                        <% if (!paneles.length) { %><option value="" disabled selected>No hay paneles con jueces</option><% } %>
+                        <% paneles.forEach(p => { %>
+                            <option value="<%= p.id %>" data-numero="<%= p.numero %>" <%= panelActivo && p.id === panelActivo.id ? 'selected' : '' %>>Panel N° <%= p.numero %> (<%= p.jueces.length %> jueces)</option>
+                        <% }) %>
+                    </select>
+                    <button type="button" class="btn btn-primary fw-bold" onclick="cambiarPanel()"><i class="fas fa-sync me-1"></i>Traer boletas enviadas</button>
+                </div>
+                <% if (votosFuera) { %>
+                    <div class="alert alert-warning fw-bold mb-0 mt-3">Hay votos guardados de <%= votosFuera %> juez<%= votosFuera === 1 ? '' : 'es' %> que no está<%= votosFuera === 1 ? '' : 'n' %> en este panel: no se muestran ni cuentan. Verifica que sea el panel correcto.</div>
+                <% } %>
+            </div>
 
-    <!-- ACCIONES DE TRANSMISIÓN Y CIERRE -->
-    <div class="row g-3 mb-4" <% if (soloUno) { %>style="display:none"<% } %>>
-        <div class="col-sm-6 col-xl-3">
-            <button onclick="ejecutarAlgoritmoEstadistico()" class="btn btn-success btn-lg w-100 h-100 fw-bold py-3 shadow text-wrap">
-                <i class="fas fa-calculator me-2"></i> COMPU-ESTADÍSTICA (CALCULAR LUGARES)
-            </button>
-        </div>
-        <div class="col-sm-6 col-xl-3">
-            <button onclick="inyectarResultadosAlMC()" id="btnEnviarMC" class="btn btn-danger btn-lg w-100 h-100 fw-bold py-3 shadow text-wrap" disabled>
-                <i class="fas fa-broadcast-tower me-2"></i> ENVIAR RESULTADOS AL MC
-            </button>
-        </div>
-        <div class="col-sm-6 col-xl-3">
-            <button onclick="transmitirJuecesAlMicofono()" class="btn btn-warning btn-lg w-100 h-100 fw-bold py-3 shadow text-wrap text-dark">
-                <i class="fas fa-gavel me-2"></i> TRANSMITIR JUECES AL MC
-            </button>
-        </div>
-        <!-- NUEVO BOTÓN CONSOLIDADO -->
-        <div class="col-sm-6 col-xl-3">
-            <button onclick="oficializarCategoria()" id="btnOficializar" 
-                    class="btn btn-dark btn-lg w-100 h-100 fw-bold py-3 shadow text-wrap" 
-                    style="background-color: #000; color: #fff;" disabled>
-                <i class="fas fa-save me-2"></i> OFICIALIZAR RESULTADOS
-            </button>
+            <!-- TABLA MAESTRA ESTADÍSTICA (MATRIZ DE VOTOS) -->
+            <div class="card shadow-sm border-0 overflow-hidden mb-3" style="border-radius: 15px;<%= soloUno ? ' display:none;' : '' %>">
+                <div class="table-responsive">
+                    <table class="table table-bordered table-hover align-middle text-center mb-0" id="tablaMatrizVotos">
+                        <thead class="table-dark">
+                            <tr>
+                                <th style="width: 8%;">Dorsal</th>
+                                <th class="text-start ps-3" style="width: 22%;">Atleta</th>
+                                <% jueces.forEach(juez => { %>
+                                    <th>Silla <%= juez.silla %><br><span class="small opacity-50"><%= juez.nombre %></span></th>
+                                <% }) %>
+                                <% if (faseTrabajo === 'final_r2') { %>
+                                    <th class="table-primary text-primary fw-bold">R1</th>
+                                <% } %>
+                                <th class="table-danger text-dark fw-bold">Subtotal</th>
+                                <th class="table-success text-dark fw-bold">Limpio</th>
+                                <th class="table-primary text-dark fw-bold">Lugar</th>
+                                <% if (hayOficial) { %><th class="table-warning text-dark fw-bold">Oficial</th><% } %>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <% atletas.forEach(atleta => { %>
+                                <tr class="fila-atleta-voto" data-atleta-id="<%= atleta.id %>">
+                                    <td class="fw-bold fs-4 text-primary bg-light bg-opacity-50"><%= atleta.dorsal %></td>
+                                    <td class="text-start ps-3 fw-bold"><%= atleta.nombre %></td>
+                                    <% jueces.forEach(juez => { %>
+                                        <td class="p-1">
+                                            <input type="number"
+                                                   class="form-control text-center fw-bold input-voto-juez"
+                                                   data-juez-id="<%= juez.id %>"
+                                                   data-atleta-id="<%= atleta.id %>"
+                                                   value="<%= mapaVotos[atleta.id] && mapaVotos[atleta.id][juez.id] ? mapaVotos[atleta.id][juez.id] : '' %>"
+                                                   min="1" max="<%= atletas.length %>" placeholder="-" <%= soloLectura ? 'disabled' : '' %>>
+                                        </td>
+                                    <% }) %>
+                                    <% if (faseTrabajo === 'final_r2') { %>
+                                        <td class="fw-bold text-primary bg-primary bg-opacity-10 cell-r1"><%= atleta.puntos_r1 || 0 %></td>
+                                    <% } %>
+                                    <td class="fw-bold text-muted cell-subtotal">--</td>
+                                    <td class="fw-bold text-danger fs-5 cell-limpio">--</td>
+                                    <td class="fw-bold text-success fs-4 cell-posicion">--</td>
+                                    <% if (hayOficial) { %><td class="fw-bold fs-4"><%= atleta.oficial ? atleta.oficial + '°' : '—' %></td><% } %>
+                                </tr>
+                            <% }) %>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <% decididos.forEach(d => { %>
+                <div class="alert alert-primary py-2">
+                    <i class="fas fa-gavel me-1"></i> Desempate votado por los jueces por el <%= d.lugar %>° lugar (<%= d.boletas %> boletas):
+                    <%= d.sigueEmpatado ? 'siguieron empatados.' : d.orden.map((n, i) => (d.lugar + i) + '° #' + n).join('   ') %>
+                </div>
+            <% }) %>
+
+            <% if (clasifica) { %>
+                <div class="card border-success shadow-sm mb-3">
+                    <div class="card-body">
+                        <h5 class="fw-bold mb-2"><%= faseTrabajo === 'semifinal' ? 'Finalistas' : 'Clasificados a la semifinal' %></h5>
+                        <% if (faseTrabajo === 'semifinal' && finalistas.length) { %>
+                            <p class="mb-2">Marcados: <b><%= finalistas.join(', ') %></b></p>
+                            <a class="btn btn-outline-dark btn-sm fw-bold mb-3" target="_blank"
+                               href="/estadisticas/<%= eventoId %>/boletas-cortar?final=<%= catRelId %>:final_r1&<%= finalistas.map(d => 'd=' + d).join('&') %>">
+                                <i class="fas fa-print me-1"></i>Imprimir boletas de la final
+                            </a>
+                        <% } %>
+                        <p class="small text-muted mb-2">Al calcular los lugares se marcan solos los <%= faseTrabajo === 'semifinal' ? 6 : 15 %> primeros; ajusta si hace falta.</p>
+                        <div class="d-flex flex-wrap gap-2 mb-3">
+                            <% atletas.forEach(a => { %>
+                                <label class="d-inline-flex align-items-center gap-2 border rounded px-3 py-2 fw-bold fs-5 mb-0">
+                                    <input type="checkbox" class="chk-finalista" style="width:20px;height:20px;" value="<%= a.dorsal %>" <%= faseTrabajo === 'semifinal' && finalistas.includes(a.dorsal) ? 'checked' : '' %> <%= soloLectura ? 'disabled' : '' %>><span><%= a.dorsal %></span>
+                                </label>
+                            <% }) %>
+                        </div>
+                        <% if (faseTrabajo === 'semifinal') { %>
+                            <% if (!soloLectura) { %><button type="button" class="btn btn-success fw-bold" onclick="marcarFinalistas()">MARCAR FINALISTAS</button><% } %>
+                            <a class="btn btn-outline-warning fw-bold text-dark" href="/estadisticas/presidente-mesa/<%= catRelId %>" target="_blank">Top 5 (Presidente de Mesa)</a>
+                        <% } %>
+                    </div>
+                </div>
+            <% } %>
+
+            <% if (soloUno) { %>
+                <div class="alert alert-info d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <span><b>Un solo competidor: <%= atletas[0].dorsal %> — <%= atletas[0].nombre %>.</b> No se vota.<%= atletas[0].oficial ? ' Oficializado: ' + atletas[0].oficial + '°.' : '' %></span>
+                    <% if (!soloLectura) { %><button type="button" class="btn btn-dark fw-bold" onclick="declararUnico()">OFICIALIZAR COMO 1° LUGAR</button><% } %>
+                </div>
+            <% } %>
+
+            <!-- ACCIONES DE CÁLCULO, TRANSMISIÓN Y CIERRE -->
+            <% if (!soloLectura) { %>
+                <div class="row g-2 mb-3" <% if (soloUno) { %>style="display:none"<% } %>>
+                    <div class="col-sm-6 col-xxl">
+                        <button onclick="ejecutarAlgoritmoEstadistico()" class="btn btn-success w-100 h-100 fw-bold py-3 shadow text-wrap">
+                            <i class="fas fa-calculator me-2"></i> COMPU-ESTADÍSTICA (CALCULAR LUGARES)
+                        </button>
+                    </div>
+                    <div class="col-sm-6 col-xxl">
+                        <% if (clasifica) { %>
+                            <button onclick="enviarClasificados()" id="btnClasificados" class="btn btn-danger w-100 h-100 fw-bold py-3 shadow text-wrap" <%= faseTrabajo === 'semifinal' && finalistas.length ? '' : 'disabled' %>>
+                                <i class="fas fa-broadcast-tower me-2"></i> ENVIAR CLASIFICADOS A BACKSTAGE Y MC
+                            </button>
+                        <% } else { %>
+                            <button onclick="inyectarResultadosAlMC()" id="btnEnviarMC" class="btn btn-danger w-100 h-100 fw-bold py-3 shadow text-wrap" disabled>
+                                <i class="fas fa-broadcast-tower me-2"></i> ENVIAR RESULTADOS AL MC
+                            </button>
+                        <% } %>
+                    </div>
+                    <% if (esFinal) { %>
+                        <div class="col-sm-6 col-xxl">
+                            <button onclick="agregarACola()" id="btnCola" class="btn btn-outline-dark w-100 h-100 fw-bold py-3 shadow text-wrap" disabled>
+                                <i class="fas fa-inbox me-2"></i> <span><%= categoriaActual?.enCola ? 'ACTUALIZAR EN LA COLA' : 'AGREGAR A LA COLA' %></span>
+                            </button>
+                        </div>
+                    <% } %>
+                    <div class="col-sm-6 col-xxl">
+                        <button onclick="transmitirJuecesAlMicofono()" class="btn btn-warning w-100 h-100 fw-bold py-3 shadow text-wrap text-dark">
+                            <i class="fas fa-gavel me-2"></i> TRANSMITIR JUECES AL MC
+                        </button>
+                    </div>
+                    <% if (!clasifica) { %>
+                        <div class="col-sm-6 col-xxl">
+                            <button onclick="oficializarCategoria()" id="btnOficializar" class="btn btn-dark w-100 h-100 fw-bold py-3 shadow text-wrap" style="background-color: #000; color: #fff;" disabled>
+                                <i class="fas fa-save me-2"></i> OFICIALIZAR RESULTADOS
+                            </button>
+                        </div>
+                    <% } %>
+                </div>
+            <% } %>
+
+            <div id="avisoOficial"></div>
+            <%- include('_desempates', { desempates, jueces, idEvento: eventoId, mesa: { eventoCatId: catRelId }, fase: faseTrabajo, panelId: panelActivo ? panelActivo.id : null, soloLectura }) %>
+
+            <!-- LAS DEMÁS RONDAS DE LA CATEGORÍA, PARA REVISAR -->
+            <% if (otrasRondas.length) { %>
+                <h5 class="fw-bold mt-4 mb-2"><i class="fas fa-history me-1"></i> Otras rondas de la categoría (solo lectura)</h5>
+                <% otrasRondas.forEach(r => { %>
+                    <div class="card shadow-sm mb-3">
+                        <div class="card-header fw-bold d-flex justify-content-between flex-wrap gap-2">
+                            <span><%= r.etiqueta %></span>
+                            <a class="btn btn-outline-secondary btn-sm" href="/estadisticas/mesa-computo/<%= catRelId %>?fase=<%= r.fase %><%= panelActivo ? '&prefer=' + panelActivo.numero : '' %>">Abrir esta ronda</a>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="table table-bordered table-sm align-middle text-center mb-0 tabla-ronda">
+                                <thead class="table-dark">
+                                    <tr>
+                                        <th>Lugar</th><th>Dorsal</th><th class="text-start">Atleta</th>
+                                        <% r.jueces.forEach(j => { %><th>Silla <%= j.silla %><br><span class="small opacity-50"><%= j.nombre %></span></th><% }) %>
+                                        <% if (r.conRonda1) { %><th>R1</th><% } %>
+                                        <th>Total</th>
+                                        <% if (r.fase.startsWith('final') && r.filas.some(f => f.oficial)) { %><th>Oficial</th><% } %>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <% r.filas.forEach(f => { %>
+                                        <tr>
+                                            <td class="fw-bold"><%= f.lugar %>°</td>
+                                            <td class="fw-bold text-primary"><%= f.dorsal %></td>
+                                            <td class="text-start"><%= f.nombre %></td>
+                                            <% f.votos.forEach(v => { %><td class="<%= v.recortado ? 'voto-descartado' : '' %>"><%= v.valor ?? '—' %></td><% }) %>
+                                            <% if (r.conRonda1) { %><td><%= f.r1 %></td><% } %>
+                                            <td class="fw-bold"><%= f.total %></td>
+                                            <% if (r.fase.startsWith('final') && r.filas.some(x => x.oficial)) { %><td class="fw-bold"><%= f.oficial ? f.oficial + '°' : '—' %></td><% } %>
+                                        </tr>
+                                    <% }) %>
+                                </tbody>
+                            </table>
+                        </div>
+                        <% if (r.empates.length || r.decididos.length || r.votosFuera) { %>
+                            <div class="card-footer small">
+                                <% r.decididos.forEach(d => { %>
+                                    <div><i class="fas fa-gavel me-1"></i>Desempate votado por los jueces (<%= d.boletas %> boletas): <%= d.sigueEmpatado ? 'siguieron empatados.' : d.orden.map((n, i) => (d.lugar + i) + '° #' + n).join('   ') %></div>
+                                <% }) %>
+                                <% r.empates.forEach(e => { %>
+                                    <div>Empate a <%= e.puntos %> puntos por el <%= e.lugar %>° lugar (<%= e.dorsales.map(n => '#' + n).join(', ') %>): <%= e.total ? 'la posición relativa no los separa.' : 'ordenados por posición relativa.' %></div>
+                                <% }) %>
+                                <% if (r.votosFuera) { %><div class="text-danger">Hay votos de <%= r.votosFuera %> juez<%= r.votosFuera === 1 ? '' : 'es' %> fuera del panel: no cuentan.</div><% } %>
+                            </div>
+                        <% } %>
+                    </div>
+                <% }) %>
+            <% } %>
         </div>
     </div>
-
-    <%- include('_desempates', { desempates, jueces, idEvento: eventoId, mesa: { eventoCatId: catRelId }, fase: faseTrabajo, panelId: panelActivo ? panelActivo.id : null }) %>
 </div>
 
 <script src="/js/compu-algo.js"></script>
@@ -180,6 +296,13 @@
     const idEventoActual = "<%= eventoId %>";
     const faseTrabajo = "<%= faseTrabajo %>";
     const URL_CERTIFICADOS = "/estadisticas/imprimir-certificados/<%= eventoId %>?categoria=<%= catRelId %>";
+    const CATEGORIA = <%- enJson(categoriaNombre || '') %>;
+    const ATLETAS = <%- enJson(atletas) %>;
+    const DECIDIDOS = <%- enJson(decididos.filter(d => !d.sigueEmpatado)) %>;
+    const FINALISTAS = <%- enJson(finalistas) %>;
+    const SOLO_LECTURA = <%= soloLectura %>;
+    const CORTE = { semifinal: 6, eliminatoria: 15 }[faseTrabajo] || null;
+    const HAY_OFICIAL = faseTrabajo.startsWith('final') && ATLETAS.some(a => a.oficial);
 
     function recargarMesaComputo() {
         const fase    = document.getElementById('selectFase').value;
@@ -193,64 +316,140 @@
         window.location.href = `/estadisticas/mesa-computo/${idCatRel}?fase=${faseTrabajo}&panel=${panel}`;
     }
 
-    // ALGORITMO ESTADÍSTICO FDFF (Eliminación de extremos y jerarquía de puestos)
-    function ejecutarAlgoritmoEstadistico() {
-        const filas = document.querySelectorAll('.fila-atleta-voto');
-        let tablaPosiciones = [];
+    const crear = (etiqueta, clase, texto) => {
+        const nodo = document.createElement(etiqueta);
+        if (clase) nodo.className = clase;
+        if (texto != null) nodo.textContent = texto;
+        return nodo;
+    };
+    const oficialDe = (dorsal) => ATLETAS.find(a => a.dorsal === dorsal)?.oficial;
 
-        filas.forEach(fila => {
-            const atletaId = fila.dataset.atletaId;
-            const inputs = fila.querySelectorAll('.input-voto-juez');
-            let votos = [];
-
-            inputs.forEach(input => {
-                if (input.value) votos.push(parseInt(input.value));
+    // Un empate que ya quedó oficializado en esos mismos puestos conserva ese orden, se haya decidido como se haya decidido.
+    function segunLoOficial(resultados, resueltos) {
+        if (!HAY_OFICIAL) return [];
+        return Desempate.empates(resultados, { resueltos })
+            .filter(e => e.dorsales.map(oficialDe).sort((a, b) => a - b).every((lugar, i) => lugar === e.lugar + i))
+            .map(e => {
+                const orden = [...e.dorsales].sort((a, b) => oficialDe(a) - oficialDe(b));
+                return { lugar: e.lugar, dorsales: orden, orden, completo: true, sigueEmpatado: false };
             });
+    }
 
-            if (votos.length === 0) return;
+    // ALGORITMO ESTADÍSTICO FDFF (Eliminación de extremos y jerarquía de puestos)
+    function ejecutarAlgoritmoEstadistico(silencioso) {
+        const tablaPosiciones = [];
 
+        document.querySelectorAll('.fila-atleta-voto').forEach(fila => {
+            const votos = [...fila.querySelectorAll('.input-voto-juez')].map(i => parseInt(i.value)).filter(Boolean);
+            if (!votos.length) return;
             const calculo = CompuAlgo.calcular(votos);
-
-            // Acumular puntos de Ronda 1 si estamos en Ronda 2
-            let puntajeTotal = calculo.puntajeLimpio;
-            if (faseTrabajo === 'final_r2') {
-                const r1 = parseInt(fila.querySelector('.cell-r1')?.innerText) || 0;
-                puntajeTotal += r1;
-            }
+            const atleta = ATLETAS.find(a => a.id === fila.dataset.atletaId);
+            const r1 = faseTrabajo === 'final_r2' ? parseInt(fila.querySelector('.cell-r1')?.innerText) || 0 : 0;
 
             fila.querySelector('.cell-subtotal').innerText = calculo.subtotal;
-            fila.querySelector('.cell-limpio').innerText = puntajeTotal;
+            fila.querySelector('.cell-limpio').innerText = calculo.puntajeLimpio + r1;
+            tablaPosiciones.push({ atletaId: atleta.id, dorsal: atleta.dorsal, nombre: atleta.nombre, puntos: calculo.puntajeLimpio + r1, r1, votosOriginales: calculo.votosOriginales });
+        });
+        if (!tablaPosiciones.length) {
+            if (silencioso !== true) alert('Todavía no hay votos que calcular.');
+            return;
+        }
 
-            tablaPosiciones.push({
-                atletaId: atletaId,
-                dorsal: fila.querySelector('td').innerText,
-                nombre: fila.querySelector('.text-start').innerText,
-                puntos: puntajeTotal,
-                votosOriginales: calculo.votosOriginales
-            });
+        const delJurado = Desempate.aplicar(CompuAlgo.ordenarResultados(tablaPosiciones), DESEMPATES);
+        // Lo ya votado y cerrado solo se aplica si ese empate sigue igual.
+        const cerrados = Desempate.aplicar(delJurado.lista, DECIDIDOS);
+        const resueltos = new Set([...delJurado.resueltos, ...cerrados.resueltos]);
+        const oficiales = Desempate.aplicar(cerrados.lista, segunLoOficial(cerrados.lista, resueltos));
+        oficiales.resueltos.forEach(d => resueltos.add(d));
+        resultadosCalculados = oficiales.lista;
+        const aplicado = { ...delJurado, lista: resultadosCalculados, resueltos };
+
+        resultadosCalculados.forEach(r => {
+            document.querySelector(`.fila-atleta-voto[data-atleta-id="${r.atletaId}"] .cell-posicion`).innerText = `${r.lugar}°`;
         });
 
-        // 3. ORDENAR USANDO LIBRERÍA
-        const aplicado = Desempate.aplicar(CompuAlgo.ordenarResultados(tablaPosiciones), DESEMPATES);
-        resultadosCalculados = aplicado.lista;
+        const empates = Desempate.empates(resultadosCalculados, { corte: CORTE, resueltos });
+        const sinPedir = SOLO_LECTURA || faseTrabajo === 'absoluto';
+        Desempate.pintar(document.getElementById('panelEmpates'), empates, aplicado, sinPedir ? null : pedirDesempate);
+        pintarAvisoOficial();
 
-        // 4. Actualizar Interfaz
-        resultadosCalculados.forEach((res) => {
-            const fila = document.querySelector(`.fila-atleta-voto[data-atleta-id="${res.atletaId}"]`);
-            fila.querySelector('.cell-posicion').innerText = `${res.lugar}°`;
+        ['btnEnviarMC', 'btnCola', 'btnOficializar', 'btnClasificados'].forEach(id => {
+            const b = document.getElementById(id);
+            if (b) b.disabled = aplicado.pendiente;
         });
-
-        const corte = { semifinal: 6, eliminatoria: 15 }[faseTrabajo];
-        const empates = Desempate.empates(resultadosCalculados, { corte, resueltos: aplicado.resueltos });
-        Desempate.pintar(document.getElementById('panelEmpates'), empates, aplicado, faseTrabajo === 'absoluto' ? null : pedirDesempate);
-
-        document.getElementById('btnEnviarMC').disabled = aplicado.pendiente;
-        const primeros = new Set(resultadosCalculados.filter(r => r.lugar <= 6).map(r => String(r.dorsal)));
-        document.querySelectorAll('.chk-finalista').forEach(c => { c.checked = primeros.has(c.value); });
-        document.getElementById('btnOficializar').disabled = aplicado.pendiente;
+        if (CORTE && !(silencioso === true && FINALISTAS.length)) {
+            const primeros = new Set(resultadosCalculados.filter(r => r.lugar <= CORTE).map(r => String(r.dorsal)));
+            document.querySelectorAll('.chk-finalista').forEach(c => { c.checked = primeros.has(c.value); });
+        }
+        if (silencioso === true) return;
         if (aplicado.pendiente) alert("Hay un desempate sin resolver: revisa el aviso debajo de los botones.");
         else if (empates.length) alert("Cómputo completado, pero HAY EMPATE: revisa el aviso debajo de los botones antes de oficializar.");
         else alert("¡Cómputo completado con éxito! Extremos eliminados automáticamente.");
+    }
+
+    const distintoDeLoOficial = () => HAY_OFICIAL && resultadosCalculados.some(r => oficialDe(r.dorsal) && oficialDe(r.dorsal) !== r.lugar);
+
+    function pintarAvisoOficial() {
+        const contenedor = document.getElementById('avisoOficial');
+        contenedor.replaceChildren();
+        if (distintoDeLoOficial()) contenedor.appendChild(crear('div', 'alert alert-danger fw-bold', 'Lo calculado en esta ronda no coincide con lo oficializado (columna «Oficial»).'));
+    }
+
+    const confirmaSiDifiere = () => !distintoDeLoOficial()
+        || confirm('OJO: lo calculado no coincide con lo oficializado (columna «Oficial»).\n\n¿Enviar de todas formas lo calculado?');
+
+    async function publicar(url, cuerpo) {
+        const resp = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo) });
+        if (resp.status === 403) throw new Error('Tu cuenta no tiene permiso para esta acción.');
+        return resp.json();
+    }
+
+    async function enviarClasificados() {
+        const dorsales = [...document.querySelectorAll('.chk-finalista:checked')].map(c => Number(c.value));
+        if (!dorsales.length) return alert('Marca quiénes pasan.');
+        if (!confirm('¿Enviar a Backstage y MC los dorsales ' + dorsales.join(', ') + '?')) return;
+        try {
+            const d = await publicar('/estadisticas/enviar-clasificados-mc', {
+                eventoCatId: document.getElementById('idCatRel').value, categoriaNombre: CATEGORIA, fase: faseTrabajo,
+                atletasIdsClasificados: ATLETAS.filter(a => dorsales.includes(a.dorsal)).map(a => a.id)
+            });
+            alert(d.ok ? 'Clasificados enviados a Backstage y MC.' : 'Error: ' + d.mensaje);
+        } catch (e) {
+            alert('No se pudo enviar: ' + e.message);
+        }
+    }
+
+    async function agregarACola() {
+        if (!resultadosCalculados) return alert('Debe calcular los lugares primero.');
+        if (!confirmaSiDifiere()) return;
+        try {
+            const d = await publicar('/estadisticas/agregar-cola-resultados', {
+                eventoId: idEventoActual, eventoCatId: document.getElementById('idCatRel').value, categoriaNombre: CATEGORIA, fase: faseTrabajo,
+                atletasIdsClasificados: resultadosCalculados.map(r => r.atletaId),
+                resultados: resultadosCalculados.map(r => ({ atleta_id: r.atletaId, posicion: r.lugar }))
+            });
+            if (!d.ok) return alert('Error: ' + d.mensaje);
+            document.getElementById('badgeColaPendiente').textContent = d.pendientes;
+            document.getElementById('btnEnviarColaGlobal').disabled = false;
+            document.querySelector('#btnCola span').textContent = 'ACTUALIZAR EN LA COLA';
+            alert('Agregada a la cola.');
+        } catch (e) {
+            alert('No se pudo agregar a la cola: ' + e.message);
+        }
+    }
+
+    // Vacía la cola del evento hacia el Monitor MC; el MC la recorre una por una.
+    async function enviarColaGlobal() {
+        const pendientes = document.getElementById('badgeColaPendiente').textContent;
+        if (pendientes === '0' || !confirm(`¿Enviar ${pendientes} resultado(s) pendiente(s) al Monitor MC?`)) return;
+        try {
+            const d = await publicar('/estadisticas/enviar-cola-resultados', { eventoId: idEventoActual });
+            if (!d.ok) return alert('Error: ' + d.mensaje);
+            alert(`Cola enviada al Monitor MC (${d.enviados} resultado(s)).`);
+            location.reload();
+        } catch (e) {
+            alert('No se pudo enviar la cola: ' + e.message);
+        }
     }
 
     async function marcarFinalistas() {
@@ -280,11 +479,9 @@
             })
         });
         const d = await r.json();
-        if (d.estado && confirm(d.mensaje + '\n\n¿Imprimir ahora los certificados de esta categoría?')) {
-            window.location.href = URL_CERTIFICADOS;
-        } else if (!d.estado) {
-            alert(d.mensaje);
-        }
+        if (!d.estado) return alert(d.mensaje);
+        if (confirm(d.mensaje + '\n\n¿Imprimir ahora los certificados de esta categoría?')) window.location.href = URL_CERTIFICADOS;
+        else location.reload();
     }
 
     async function oficializarCategoria() {
@@ -309,13 +506,9 @@
                 body: JSON.stringify(payload)
             });
             const data = await res.json();
-            if (data.estado) {
-                window.location.href = confirm("✅ Categoría oficializada con éxito.\n\n¿Imprimir ahora los certificados de esta categoría?")
-                    ? URL_CERTIFICADOS
-                    : `/eventos/${idEventoActual}/reporte-oficial`;
-            } else {
-                alert("❌ Error: " + data.mensaje);
-            }
+            if (!data.estado) return alert("❌ Error: " + data.mensaje);
+            if (confirm("✅ Categoría oficializada con éxito.\n\n¿Imprimir ahora los certificados de esta categoría?")) window.location.href = URL_CERTIFICADOS;
+            else location.reload();
         } catch (e) {
             alert("Error de comunicación con el servidor.");
         }
@@ -324,6 +517,7 @@
     // ENVIAR EN TIEMPO REAL AL TELEPRONTER DEL MC
     async function inyectarResultadosAlMC() {
         if (!resultadosCalculados) return alert("Debe calcular los lugares primero.");
+        if (!confirmaSiDifiere()) return;
 
         const idEvento = document.getElementById('idEvento').value;
         const faseText = document.getElementById('selectFase').options[document.getElementById('selectFase').selectedIndex].text;
@@ -332,7 +526,7 @@
         const paqueteMC = {
             eventoCatId: document.getElementById('idCatRel').value,
             fase: faseTrabajo,
-            categoria_nombre: `<%= categoriaNombre %>`, // Usamos backticks para evitar errores con comillas simples
+            categoria_nombre: CATEGORIA,
             fase_competencia: faseText,
             atletas: resultadosCalculados.map(r => ({ dorsal: r.dorsal, nombre: r.nombre, lugar: r.lugar }))
         };
@@ -412,6 +606,13 @@
             alert('❌ Error de conexión con el servidor. Intente nuevamente.');
         }
     }
+
+    const listaCategorias = document.getElementById('listaCategorias');
+    const activa = listaCategorias.querySelector('.active');
+    if (activa) listaCategorias.scrollTop += activa.getBoundingClientRect().top - listaCategorias.getBoundingClientRect().top - 80;
+
+    // Para revisar (o con la categoría ya oficializada) los lugares salen sin pulsar nada.
+    if (SOLO_LECTURA || HAY_OFICIAL) ejecutarAlgoritmoEstadistico(true);
 </script>
 
 <%- include("../template/footer") %>

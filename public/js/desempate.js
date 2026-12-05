@@ -1,6 +1,6 @@
 /**
  * Aplica sobre un ranking ya calculado lo que decidieron los jueces en un desempate
- * y señala los empates en puntos que quedan. Lo usan las dos mesas de cómputo.
+ * y señala los empates en puntos que quedan. Lo usan las mesas de cómputo y el servidor al auditar rondas.
  */
 const Desempate = {
     // resultados: en orden, con { dorsal, puntos, votosOriginales }.
